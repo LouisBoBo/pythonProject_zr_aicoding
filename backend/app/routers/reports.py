@@ -44,9 +44,7 @@ from app.schemas import (
     EquipmentDowntimeReportSummary,
     EquipmentDowntimeTrendPoint,
     EquipmentOeeFilterEquipment,
-    EquipmentOeeFiltersResponse,
     EquipmentOeeReportItem,
-    EquipmentOeeReportListResponse,
     EquipmentOeeSummary,
     EquipmentOeeTrendPoint,
     EquipmentInspectionFilterDevice,
@@ -879,10 +877,10 @@ def _build_work_hour_report_items(
 
 
 @router.get(
-    "/employee-work-hours/filters",
+    "/employee-timesheet/filters",
     response_model=EmployeeWorkHourFiltersResponse,
-    summary="员工工时报表筛选选项",
-    description="返回部门、员工、项目选项，供员工工时报表筛选使用。",
+    summary="员工时报表筛选选项",
+    description="返回部门、员工、项目选项，供员工时报表筛选使用。",
 )
 def list_employee_work_hour_filters(
     _current_user: User = Depends(get_current_user),
@@ -928,16 +926,16 @@ def list_employee_work_hour_filters(
 
 
 @router.get(
-    "/employee-work-hours",
+    "/employee-timesheet",
     response_model=EmployeeWorkHourReportListResponse,
-    summary="员工工时报表",
+    summary="员工时报表",
     description=(
         "按日期区间、部门、员工查询 employee_work_hours，默认按员工×日期日汇总。"
         "统计维度：detail（明细）、employee（按员工汇总）、employee_date（按员工+日期）、"
         "employee_month（按员工+月份）、project（按项目）、department（按部门）。"
     ),
 )
-def list_employee_work_hours_report(
+def list_employee_timesheet_report(
     page: int = Query(1, ge=1, description="页码"),
     page_size: int = Query(10, ge=1, le=100, description="每页条数"),
     date_from: date | None = Query(None, description="报工日期起（含）"),
@@ -988,11 +986,11 @@ def list_employee_work_hours_report(
 
 
 @router.get(
-    "/employee-work-hours/export",
-    summary="导出员工工时报表 Excel",
+    "/employee-timesheet/export",
+    summary="导出员工时报表 Excel",
     description="按当前筛选条件导出员工×日期汇总 Excel。",
 )
-def export_employee_work_hours_report(
+def export_employee_timesheet_report(
     date_from: date | None = Query(None, description="报工日期起（含）"),
     date_to: date | None = Query(None, description="报工日期止（含）"),
     department: str | None = Query(None, description="部门"),
@@ -1018,7 +1016,7 @@ def export_employee_work_hours_report(
     )
     wb = Workbook()
     ws = wb.active
-    ws.title = "员工工时报表"
+    ws.title = "员工时报表"
     ws.append(
         [
             "员工",
@@ -1047,12 +1045,13 @@ def export_employee_work_hours_report(
     buffer = BytesIO()
     wb.save(buffer)
     buffer.seek(0)
-    filename = f"employee_work_hours_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    filename = f"employee_timesheet_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
     return StreamingResponse(
         buffer,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
 
 
 REPAIR_STATUS_LABELS = {
@@ -1471,7 +1470,7 @@ def _build_equipment_oee_report_items(
                 availability = float(snap.availability)
                 performance = float(snap.performance)
                 quality = float(snap.quality)
-                oee = float(snap.oee)
+                oee = round(availability * performance * quality / 10000, 2)
             else:
                 availability = performance = quality = oee = 0.0
 
@@ -1543,168 +1542,6 @@ def _build_equipment_oee_trend(items: list[EquipmentOeeReportItem]) -> list[Equi
             )
         )
     return trend
-
-
-@router.get(
-    "/equipment-oee/filters",
-    response_model=EquipmentOeeFiltersResponse,
-    summary="设备 OEE 报表筛选选项",
-    description="返回车间、设备类型、设备下拉选项。",
-)
-def list_equipment_oee_filters(
-    _current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    workshops = [
-        name
-        for (name,) in db.query(Equipment.department)
-        .filter(Equipment.department.isnot(None), Equipment.department != "")
-        .distinct()
-        .order_by(Equipment.department)
-        .all()
-    ]
-    equipment_types = [
-        name
-        for (name,) in db.query(Equipment.spec_model)
-        .filter(Equipment.spec_model.isnot(None), Equipment.spec_model != "")
-        .distinct()
-        .order_by(Equipment.spec_model)
-        .all()
-    ]
-    equipment_rows = db.query(Equipment).order_by(Equipment.equipment_code).all()
-    equipment = [
-        EquipmentOeeFilterEquipment(
-            id=eq.id,
-            equipment_code=eq.equipment_code,
-            name=eq.name,
-            workshop=eq.department,
-            equipment_type=eq.spec_model,
-        )
-        for eq in equipment_rows
-    ]
-    return EquipmentOeeFiltersResponse(
-        workshops=workshops,
-        equipment_types=equipment_types,
-        equipment=equipment,
-    )
-
-
-@router.get(
-    "/equipment-oee",
-    response_model=EquipmentOeeReportListResponse,
-    summary="设备 OEE 报表",
-    description=(
-        "按时间范围、车间、设备类型/单台设备查询 OEE 与稼动指标，"
-        "返回汇总指标、趋势序列与明细分页。"
-    ),
-)
-def list_equipment_oee_report(
-    page: int = Query(1, ge=1, description="页码"),
-    page_size: int = Query(10, ge=1, le=100, description="每页条数"),
-    date_from: date | None = Query(None, description="日期起（含）"),
-    date_to: date | None = Query(None, description="日期止（含）"),
-    workshop: str | None = Query(None, description="车间筛选"),
-    equipment_type: str | None = Query(None, description="设备类型（型号）筛选"),
-    equipment_id: int | None = Query(None, description="单台设备 ID"),
-    _current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    date_from, date_to = _normalize_equipment_oee_date_range(date_from, date_to)
-    all_items = _build_equipment_oee_report_items(
-        db,
-        date_from=date_from,
-        date_to=date_to,
-        workshop=workshop,
-        equipment_type=equipment_type,
-        equipment_id=equipment_id,
-    )
-    total = len(all_items)
-    summary = _build_equipment_oee_summary(all_items)
-    trend = _build_equipment_oee_trend(all_items)
-    start = (page - 1) * page_size
-    page_items = all_items[start : start + page_size]
-    return EquipmentOeeReportListResponse(
-        items=page_items,
-        total=total,
-        page=page,
-        page_size=page_size,
-        summary=summary,
-        trend=trend,
-    )
-
-
-@router.get(
-    "/equipment-oee/export",
-    summary="导出设备 OEE 报表 Excel",
-    description="按当前筛选条件导出设备 OEE 明细 Excel 文件。",
-)
-def export_equipment_oee_report(
-    date_from: date | None = Query(None, description="日期起（含）"),
-    date_to: date | None = Query(None, description="日期止（含）"),
-    workshop: str | None = Query(None, description="车间筛选"),
-    equipment_type: str | None = Query(None, description="设备类型（型号）筛选"),
-    equipment_id: int | None = Query(None, description="单台设备 ID"),
-    _current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    date_from, date_to = _normalize_equipment_oee_date_range(date_from, date_to)
-    rows = _build_equipment_oee_report_items(
-        db,
-        date_from=date_from,
-        date_to=date_to,
-        workshop=workshop,
-        equipment_type=equipment_type,
-        equipment_id=equipment_id,
-    )
-
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "设备OEE报表"
-    headers = [
-        "设备编号",
-        "设备名称",
-        "车间",
-        "设备型号",
-        "日期",
-        "OEE(%)",
-        "时间稼动率(%)",
-        "性能稼动率(%)",
-        "良率(%)",
-        "稼动率(%)",
-        "开机率(%)",
-        "停机时长(h)",
-        "产量",
-    ]
-    ws.append(headers)
-    for item in rows:
-        ws.append(
-            [
-                item.equipment_code,
-                item.equipment_name,
-                item.workshop or "",
-                item.equipment_type or "",
-                item.period_date.isoformat(),
-                item.oee,
-                item.availability,
-                item.performance,
-                item.quality,
-                item.utilization_rate,
-                item.startup_rate,
-                item.downtime_hours,
-                item.output_qty if item.output_qty is not None else "",
-            ]
-        )
-
-    buffer = BytesIO()
-    wb.save(buffer)
-    buffer.seek(0)
-    filename = f"equipment_oee_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
-    return StreamingResponse(
-        buffer,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
-
 
 
 def _inspection_item_to_report_row(
@@ -2418,6 +2255,8 @@ def export_equipment_downtime_report(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
 
 
 @router.get(

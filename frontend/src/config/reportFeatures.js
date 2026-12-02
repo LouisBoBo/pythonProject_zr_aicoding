@@ -35,6 +35,14 @@
 // cch-20261112-report-center-remove-equipment-downtime-menu
 // cch-20261113-report-center-add-employee-work-hours-menu
 // cch-20261116-170952-report-center-add-downtime-menu
+// cch-20261202-report-center-remove-equipment-downtime-menu
+// cch-20261202-report-center-remove-employee-work-hours-menu
+// cch-20261202-report-center-add-employee-work-hours-menu
+// cch-20261202-report-center-remove-employee-work-hours-full
+// cch-20261202-report-center-add-equipment-downtime-menu
+// cch-20261202-report-center-remove-equipment-downtime-menu-full
+// cch-20261202-report-center-add-employee-timesheet-menu
+// cch-20261202-report-center-add-equipment-downtime-menu-restore
 // cch-20261009-employee-work-hours-remove-employee-no-column
 /**
  * 报表功能注册表（唯一配置入口）。
@@ -72,11 +80,11 @@ export const REPORT_CATALOG = [
     enabled: true,
   },
   {
-    id: 'employee-work-hours',
-    routePath: 'employee-work-hours',
-    viewFile: 'EmployeeWorkHoursReportView.vue',
-    apiFile: 'employeeWorkHours.js',
-    title: '员工工时报表',
+    id: 'employee_timesheet',
+    routePath: 'employee-timesheet',
+    viewFile: 'EmployeeTimesheetReportView.vue',
+    apiFile: 'employeeTimesheet.js',
+    title: '员工时报表',
     description: '按人按日查看报工工时，支持日期区间、部门与员工筛选及 Excel 导出',
     icon: 'Timer',
     menu: true,

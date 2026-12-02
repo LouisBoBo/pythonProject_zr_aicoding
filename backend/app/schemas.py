@@ -347,7 +347,7 @@ class DailyOutputLinesResponse(BaseModel):
 
 
 class EmployeeWorkHourReportItem(BaseModel):
-    """员工工时报表行。"""
+    """员工时报表行。"""
 
     employee_name: str = Field(description="员工姓名")
     employee_no: str = Field(description="工号")
@@ -405,12 +405,6 @@ class EquipmentOeeFilterEquipment(BaseModel):
     equipment_type: str | None = Field(default=None, description="设备类型（型号）")
 
 
-class EquipmentOeeFiltersResponse(BaseModel):
-    workshops: list[str] = Field(description="车间选项")
-    equipment_types: list[str] = Field(description="设备类型选项")
-    equipment: list[EquipmentOeeFilterEquipment] = Field(description="设备选项")
-
-
 class EquipmentOeeReportItem(BaseModel):
     """设备 OEE 报表行。"""
 
@@ -448,15 +442,6 @@ class EquipmentOeeTrendPoint(BaseModel):
     utilization_rate: float = Field(description="稼动率（%）")
     startup_rate: float = Field(description="开机率（%）")
     downtime_hours: float = Field(description="停机时长（小时）")
-
-
-class EquipmentOeeReportListResponse(BaseModel):
-    items: list[EquipmentOeeReportItem]
-    total: int
-    page: int
-    page_size: int
-    summary: EquipmentOeeSummary
-    trend: list[EquipmentOeeTrendPoint]
 
 
 class EquipmentDowntimeReportItem(BaseModel):
