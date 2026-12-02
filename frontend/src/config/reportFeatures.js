@@ -42,6 +42,7 @@
 // cch-20261202-report-center-add-equipment-downtime-menu
 // cch-20261202-report-center-remove-equipment-downtime-menu-full
 // cch-20261202-report-center-add-employee-timesheet-menu
+// cch-20261202-report-center-remove-employee-timesheet-menu
 // cch-20261202-report-center-add-equipment-downtime-menu-restore
 // cch-20261009-employee-work-hours-remove-employee-no-column
 /**
@@ -75,18 +76,6 @@ export const REPORT_CATALOG = [
     description:
       '按日 / 车间 / 产线查看计划产量、订单号、实际产量、达成率、不良与工时、生产人员',
     icon: 'DataAnalysis',
-    menu: true,
-    hub: true,
-    enabled: true,
-  },
-  {
-    id: 'employee_timesheet',
-    routePath: 'employee-timesheet',
-    viewFile: 'EmployeeTimesheetReportView.vue',
-    apiFile: 'employeeTimesheet.js',
-    title: '员工时报表',
-    description: '按人按日查看报工工时，支持日期区间、部门与员工筛选及 Excel 导出',
-    icon: 'Timer',
     menu: true,
     hub: true,
     enabled: true,
