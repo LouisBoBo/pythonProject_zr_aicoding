@@ -59,8 +59,10 @@ backend/tests/db_sync.py
 backend/tests/test_auth.py
 backend/tests/test_dashboard.py
 backend/tests/test_device_dashboard.py
-backend/tests/test_employee_timesheet_report.py
+backend/tests/test_downtime_report_catalog.py
 backend/tests/test_employee_work_hours_list.py
+backend/tests/test_employee_work_hours_report.py
+backend/tests/test_employee_work_hours_report_catalog.py
 backend/tests/test_employees.py
 backend/tests/test_equipment_downtime_report.py
 backend/tests/test_global_search.py

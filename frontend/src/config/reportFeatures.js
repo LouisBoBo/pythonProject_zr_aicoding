@@ -45,6 +45,8 @@
 // cch-20261202-report-center-remove-employee-timesheet-menu
 // cch-20261202-report-center-add-equipment-downtime-menu-restore
 // cch-20261202-report-center-remove-equipment-downtime-feature
+// cch-20261202-report-center-add-employee-work-hours-menu-restore
+// cch-20261202-report-center-add-equipment-downtime-menu-restore-v2
 // cch-20261009-employee-work-hours-remove-employee-no-column
 /**
  * 报表功能注册表（唯一配置入口）。
@@ -77,6 +79,31 @@ export const REPORT_CATALOG = [
     description:
       '按日 / 车间 / 产线查看计划产量、订单号、实际产量、达成率、不良与工时、生产人员',
     icon: 'DataAnalysis',
+    menu: true,
+    hub: true,
+    enabled: true,
+  },
+  {
+    id: 'employee-work-hours',
+    routePath: 'employee-work-hours',
+    viewFile: 'EmployeeWorkHoursReportView.vue',
+    apiFile: 'employeeWorkHours.js',
+    title: '员工工时报表',
+    description: '按日期区间与部门查询员工报工/加班工时，支持按人按日与按员工汇总',
+    icon: 'Timer',
+    menu: true,
+    hub: true,
+    enabled: true,
+  },
+  {
+    id: 'equipment-downtime',
+    routePath: 'equipment-downtime',
+    viewFile: 'EquipmentDowntimeReportView.vue',
+    apiFile: 'equipmentDowntime.js',
+    title: '停机报表',
+    description:
+      '按日 / 设备汇总停机次数与时长，支持日期区间、车间、设备与停机原因筛选；含趋势图、设备对比与 Excel 导出',
+    icon: 'Odometer',
     menu: true,
     hub: true,
     enabled: true,
