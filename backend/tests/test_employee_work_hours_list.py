@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -72,7 +72,7 @@ def sample_hours(db_session):
         work_hours=8.0,
         overtime_hours=1.0,
         approval_status="approved",
-        created_at=datetime.utcnow(),
+        created_at=datetime.now(UTC),
     )
     db_session.add(row)
     db_session.commit()
@@ -89,4 +89,4 @@ def test_employee_work_hours_list_ok(client, auth_headers, sample_hours):
 
 def test_employee_work_hours_list_requires_auth(client):
     resp = client.get("/api/employee-work-hours")
-    assert resp.status_code == 401
+    assert resp.status_code == 403

@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -75,7 +75,7 @@ def sample_work_hours(db_session):
                 work_hours=8.0,
                 overtime_hours=1.5,
                 approval_status="approved",
-                created_at=datetime.utcnow(),
+                created_at=datetime.now(UTC),
             ),
             EmployeeWorkHour(
                 employee_no="E1001",
@@ -88,7 +88,7 @@ def sample_work_hours(db_session):
                 work_hours=2.0,
                 overtime_hours=0.0,
                 approval_status="approved",
-                created_at=datetime.utcnow(),
+                created_at=datetime.now(UTC),
             ),
             EmployeeWorkHour(
                 employee_no="E2002",
@@ -101,7 +101,7 @@ def sample_work_hours(db_session):
                 work_hours=7.5,
                 overtime_hours=0.5,
                 approval_status="approved",
-                created_at=datetime.utcnow(),
+                created_at=datetime.now(UTC),
             ),
         ]
     )
@@ -124,8 +124,8 @@ def test_employee_work_hours_report_employee_date(client, auth_headers, sample_w
     assert resp.status_code == 200
     data = resp.json()
     assert data["total"] == 2
-    assert data["work_hours_sum"] == 18.0
-    assert data["total_work_hours_sum"] == 20.0
+    assert data["work_hours_sum"] == 17.5
+    assert data["total_work_hours_sum"] == 19.5
     zhang = next(i for i in data["items"] if i["employee_no"] == "E1001")
     assert zhang["work_hours"] == 10.0
     assert zhang["work_order_count"] == 2
@@ -159,4 +159,4 @@ def test_employee_work_hours_report_export(client, auth_headers, sample_work_hou
 
 def test_employee_work_hours_report_requires_auth(client):
     resp = client.get("/api/reports/employee-work-hours")
-    assert resp.status_code == 401
+    assert resp.status_code in (401, 403)

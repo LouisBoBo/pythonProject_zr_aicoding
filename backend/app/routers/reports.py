@@ -32,13 +32,10 @@ from app.models import (
 from app.schemas import (
     DailyOutputLinesResponse,
     DailyOutputReportItem,
-    EquipmentDowntimeDimensionRow,
-    EquipmentDowntimeEquipmentRankItem,
-    EquipmentDowntimeFiltersResponse,
-    EquipmentDowntimeReportItem,
-    EquipmentDowntimeReportListResponse,
-    EquipmentDowntimeReportSummary,
-    EquipmentDowntimeTrendPoint,
+    EmployeeWorkHourFilterEmployee,
+    EmployeeWorkHourFiltersResponse,
+    EmployeeWorkHourReportItem,
+    EmployeeWorkHourReportListResponse,
     EquipmentOeeFilterEquipment,
     EquipmentOeeReportItem,
     EquipmentOeeSummary,
@@ -67,8 +64,6 @@ from app.work_order_utils import (
 from app.zr_esc_mes_query import query_pcb_production_ops
 
 router = APIRouter(prefix="/api/reports", tags=["报表中心"])
-
-_DOWNTIME_REASON_OPTIONS = ("计划停机", "故障停机", "换型调试", "缺料待料", "其他")
 
 WIP_METRIC = "wip"
 
@@ -569,6 +564,485 @@ def list_daily_output_lines(
         for (name,) in db.query(ProductionLine.name).order_by(ProductionLine.id).all()
     ]
     return DailyOutputLinesResponse(lines=lines)
+
+
+WORK_HOUR_DIMENSIONS = (
+    "detail",
+    "employee",
+    "employee_date",
+    "employee_month",
+    "project",
+    "department",
+)
+
+WORK_HOUR_APPROVAL_LABELS = {
+    "pending": "待审批",
+    "approved": "已通过",
+    "rejected": "已驳回",
+}
+
+WORK_HOUR_SHIFT_LABELS = {
+    "day": "白班",
+    "night": "晚班",
+}
+
+
+def _work_hour_shift_label(shift_type: str | None) -> str:
+    if not shift_type:
+        return "—"
+    return WORK_HOUR_SHIFT_LABELS.get(shift_type, shift_type)
+
+
+def _work_hour_approval_label(status: str | None) -> str:
+    if not status:
+        return "—"
+    return WORK_HOUR_APPROVAL_LABELS.get(status, status)
+
+
+def _normalize_work_hour_dimension(dimension: str | None) -> str:
+    dim = (dimension or "employee_date").strip()
+    if dim not in WORK_HOUR_DIMENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"无效的 dimension，可选：{', '.join(WORK_HOUR_DIMENSIONS)}",
+        )
+    return dim
+
+
+def _apply_work_hour_filters(
+    db: Session,
+    *,
+    date_from: date | None,
+    date_to: date | None,
+    department: str | None,
+    employee_no: str | None,
+):
+    query = db.query(EmployeeWorkHour)
+    if date_from:
+        query = query.filter(EmployeeWorkHour.work_date >= date_from)
+    if date_to:
+        query = query.filter(EmployeeWorkHour.work_date <= date_to)
+    if department:
+        query = query.filter(EmployeeWorkHour.department == department)
+    if employee_no:
+        query = query.filter(EmployeeWorkHour.employee_no == employee_no)
+    return query
+
+
+def _work_hour_totals(query) -> tuple[float, float, int, int]:
+    work_hours_sum, overtime_hours_sum = query.with_entities(
+        func.coalesce(func.sum(EmployeeWorkHour.work_hours), 0),
+        func.coalesce(func.sum(EmployeeWorkHour.overtime_hours), 0),
+    ).one()
+    record_count = query.count()
+    employee_count = (
+        query.with_entities(EmployeeWorkHour.employee_no).distinct().count()
+    )
+    return (
+        round(float(work_hours_sum or 0), 2),
+        round(float(overtime_hours_sum or 0), 2),
+        int(record_count or 0),
+        int(employee_count or 0),
+    )
+
+
+def _enrich_work_hour_item(item: EmployeeWorkHourReportItem) -> EmployeeWorkHourReportItem:
+    wh = float(item.work_hours or 0)
+    ot = float(item.overtime_hours or 0)
+    wo = item.record_count if item.record_count is not None else 1
+    return item.model_copy(
+        update={
+            "work_order_count": int(wo),
+            "total_work_hours": round(wh + ot, 2),
+        }
+    )
+
+
+def _sort_work_hour_items(
+    items: list[EmployeeWorkHourReportItem],
+    *,
+    sort_by: str,
+    sort_order: str,
+) -> list[EmployeeWorkHourReportItem]:
+    reverse = sort_order != "asc"
+    if sort_by == "employee_name":
+        items.sort(key=lambda i: (i.employee_name or "", i.work_date or date.min), reverse=reverse)
+    else:
+        items.sort(
+            key=lambda i: (i.work_date or date.min, i.employee_no or ""),
+            reverse=reverse,
+        )
+    return items
+
+
+def _build_work_hour_report_items(
+    query,
+    dimension: str,
+) -> list[EmployeeWorkHourReportItem]:
+    if dimension == "detail":
+        rows = query.order_by(
+            EmployeeWorkHour.work_date.desc(),
+            EmployeeWorkHour.employee_no,
+            EmployeeWorkHour.id.desc(),
+        ).all()
+        items = [
+            EmployeeWorkHourReportItem(
+                employee_name=row.employee_name,
+                employee_no=row.employee_no,
+                department=row.department,
+                project_name=row.project_name,
+                task_name=row.task_name,
+                work_date=row.work_date,
+                shift_type=row.shift_type,
+                shift_type_label=_work_hour_shift_label(row.shift_type),
+                work_hours=round(float(row.work_hours or 0), 2),
+                overtime_hours=round(float(row.overtime_hours or 0), 2),
+                approval_status=_work_hour_approval_label(row.approval_status),
+                record_count=1,
+            )
+            for row in rows
+        ]
+        return [_enrich_work_hour_item(i) for i in items]
+
+    if dimension == "employee":
+        rows = (
+            query.with_entities(
+                EmployeeWorkHour.employee_no,
+                EmployeeWorkHour.employee_name,
+                EmployeeWorkHour.department,
+                func.sum(EmployeeWorkHour.work_hours).label("work_hours"),
+                func.sum(EmployeeWorkHour.overtime_hours).label("overtime_hours"),
+                func.count(EmployeeWorkHour.id).label("record_count"),
+            )
+            .group_by(
+                EmployeeWorkHour.employee_no,
+                EmployeeWorkHour.employee_name,
+                EmployeeWorkHour.department,
+            )
+            .order_by(EmployeeWorkHour.employee_no)
+            .all()
+        )
+        items = [
+            EmployeeWorkHourReportItem(
+                employee_name=row.employee_name,
+                employee_no=row.employee_no,
+                department=row.department,
+                work_hours=round(float(row.work_hours or 0), 2),
+                overtime_hours=round(float(row.overtime_hours or 0), 2),
+                approval_status="汇总",
+                record_count=int(row.record_count or 0),
+            )
+            for row in rows
+        ]
+        return [_enrich_work_hour_item(i) for i in items]
+
+    if dimension == "employee_date":
+        rows = (
+            query.with_entities(
+                EmployeeWorkHour.employee_no,
+                EmployeeWorkHour.employee_name,
+                EmployeeWorkHour.department,
+                EmployeeWorkHour.work_date,
+                EmployeeWorkHour.shift_type,
+                func.sum(EmployeeWorkHour.work_hours).label("work_hours"),
+                func.sum(EmployeeWorkHour.overtime_hours).label("overtime_hours"),
+                func.count(EmployeeWorkHour.id).label("record_count"),
+            )
+            .group_by(
+                EmployeeWorkHour.employee_no,
+                EmployeeWorkHour.employee_name,
+                EmployeeWorkHour.department,
+                EmployeeWorkHour.work_date,
+                EmployeeWorkHour.shift_type,
+            )
+            .order_by(EmployeeWorkHour.work_date.desc(), EmployeeWorkHour.employee_no)
+            .all()
+        )
+        items = [
+            EmployeeWorkHourReportItem(
+                employee_name=row.employee_name,
+                employee_no=row.employee_no,
+                department=row.department,
+                work_date=row.work_date,
+                shift_type=row.shift_type,
+                shift_type_label=_work_hour_shift_label(row.shift_type),
+                work_hours=round(float(row.work_hours or 0), 2),
+                overtime_hours=round(float(row.overtime_hours or 0), 2),
+                approval_status="汇总",
+                record_count=int(row.record_count or 0),
+            )
+            for row in rows
+        ]
+        return [_enrich_work_hour_item(i) for i in items]
+
+    if dimension == "employee_month":
+        month_expr = func.strftime("%Y-%m", EmployeeWorkHour.work_date)
+        rows = (
+            query.with_entities(
+                EmployeeWorkHour.employee_no,
+                EmployeeWorkHour.employee_name,
+                EmployeeWorkHour.department,
+                month_expr.label("work_month"),
+                func.sum(EmployeeWorkHour.work_hours).label("work_hours"),
+                func.sum(EmployeeWorkHour.overtime_hours).label("overtime_hours"),
+                func.count(EmployeeWorkHour.id).label("record_count"),
+            )
+            .group_by(
+                EmployeeWorkHour.employee_no,
+                EmployeeWorkHour.employee_name,
+                EmployeeWorkHour.department,
+                month_expr,
+            )
+            .order_by(month_expr.desc(), EmployeeWorkHour.employee_no)
+            .all()
+        )
+        items = [
+            EmployeeWorkHourReportItem(
+                employee_name=row.employee_name,
+                employee_no=row.employee_no,
+                department=row.department,
+                work_month=row.work_month,
+                work_hours=round(float(row.work_hours or 0), 2),
+                overtime_hours=round(float(row.overtime_hours or 0), 2),
+                approval_status="汇总",
+                record_count=int(row.record_count or 0),
+            )
+            for row in rows
+        ]
+        return [_enrich_work_hour_item(i) for i in items]
+
+    if dimension == "project":
+        rows = (
+            query.with_entities(
+                EmployeeWorkHour.project_name,
+                func.sum(EmployeeWorkHour.work_hours).label("work_hours"),
+                func.sum(EmployeeWorkHour.overtime_hours).label("overtime_hours"),
+                func.count(EmployeeWorkHour.id).label("record_count"),
+            )
+            .group_by(EmployeeWorkHour.project_name)
+            .order_by(EmployeeWorkHour.project_name)
+            .all()
+        )
+        items = [
+            EmployeeWorkHourReportItem(
+                employee_name="—",
+                employee_no="—",
+                department="—",
+                project_name=row.project_name,
+                work_hours=round(float(row.work_hours or 0), 2),
+                overtime_hours=round(float(row.overtime_hours or 0), 2),
+                approval_status="汇总",
+                record_count=int(row.record_count or 0),
+            )
+            for row in rows
+        ]
+        return [_enrich_work_hour_item(i) for i in items]
+
+    if dimension == "department":
+        rows = (
+            query.with_entities(
+                EmployeeWorkHour.department,
+                func.sum(EmployeeWorkHour.work_hours).label("work_hours"),
+                func.sum(EmployeeWorkHour.overtime_hours).label("overtime_hours"),
+                func.count(EmployeeWorkHour.id).label("record_count"),
+            )
+            .group_by(EmployeeWorkHour.department)
+            .order_by(EmployeeWorkHour.department)
+            .all()
+        )
+        items = [
+            EmployeeWorkHourReportItem(
+                employee_name="—",
+                employee_no="—",
+                department=row.department,
+                work_hours=round(float(row.work_hours or 0), 2),
+                overtime_hours=round(float(row.overtime_hours or 0), 2),
+                approval_status="汇总",
+                record_count=int(row.record_count or 0),
+            )
+            for row in rows
+        ]
+        return [_enrich_work_hour_item(i) for i in items]
+
+    raise HTTPException(status_code=400, detail="不支持的统计维度")
+
+
+@router.get(
+    "/employee-work-hours/filters",
+    response_model=EmployeeWorkHourFiltersResponse,
+    summary="员工工时报表筛选选项",
+    description="返回部门、员工、项目选项，供员工工时报表筛选使用。",
+)
+def list_employee_work_hour_filters(
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    departments = sorted(
+        {
+            dept
+            for (dept,) in db.query(EmployeeWorkHour.department).distinct().all()
+            if dept
+        }
+    )
+    employee_rows = (
+        db.query(
+            EmployeeWorkHour.employee_no,
+            EmployeeWorkHour.employee_name,
+            EmployeeWorkHour.department,
+        )
+        .distinct()
+        .order_by(EmployeeWorkHour.employee_no)
+        .all()
+    )
+    employees = [
+        EmployeeWorkHourFilterEmployee(
+            employee_no=row.employee_no,
+            employee_name=row.employee_name,
+            department=row.department,
+        )
+        for row in employee_rows
+    ]
+    projects = sorted(
+        {
+            name
+            for (name,) in db.query(EmployeeWorkHour.project_name).distinct().all()
+            if name
+        }
+    )
+    return EmployeeWorkHourFiltersResponse(
+        departments=departments,
+        employees=employees,
+        projects=projects,
+    )
+
+
+@router.get(
+    "/employee-work-hours",
+    response_model=EmployeeWorkHourReportListResponse,
+    summary="员工工时报表",
+    description=(
+        "按日期区间、部门、员工查询 employee_work_hours，默认按员工×日期日汇总。"
+        "统计维度：detail（明细）、employee（按员工汇总）、employee_date（按员工+日期）、"
+        "employee_month（按员工+月份）、project（按项目）、department（按部门）。"
+    ),
+)
+def list_employee_work_hours_report(
+    page: int = Query(1, ge=1, description="页码"),
+    page_size: int = Query(10, ge=1, le=100, description="每页条数"),
+    date_from: date | None = Query(None, description="报工日期起（含）"),
+    date_to: date | None = Query(None, description="报工日期止（含）"),
+    department: str | None = Query(None, description="部门"),
+    employee_no: str | None = Query(None, description="员工工号"),
+    dimension: str = Query("employee_date", description="统计维度"),
+    sort_by: str = Query("work_date", description="排序字段：work_date / employee_name"),
+    sort_order: str = Query("desc", description="排序方向：asc / desc"),
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    dim = _normalize_work_hour_dimension(dimension)
+    sort_field = "employee_name" if sort_by == "employee_name" else "work_date"
+    sort_dir = "asc" if sort_order == "asc" else "desc"
+    base_query = _apply_work_hour_filters(
+        db,
+        date_from=date_from,
+        date_to=date_to,
+        department=department,
+        employee_no=employee_no,
+    )
+    work_hours_sum, overtime_hours_sum, record_count, employee_count = _work_hour_totals(
+        base_query
+    )
+    all_items = _build_work_hour_report_items(base_query, dim)
+    all_items = _sort_work_hour_items(
+        all_items, sort_by=sort_field, sort_order=sort_dir
+    )
+    total = len(all_items)
+    start = (page - 1) * page_size
+    page_items = all_items[start : start + page_size]
+    summary_by_employee = _build_work_hour_report_items(base_query, "employee")[:50]
+
+    return EmployeeWorkHourReportListResponse(
+        items=page_items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        dimension=dim,
+        work_hours_sum=work_hours_sum,
+        overtime_hours_sum=overtime_hours_sum,
+        total_work_hours_sum=round(work_hours_sum + overtime_hours_sum, 2),
+        employee_count=employee_count,
+        record_count=record_count,
+        summary_by_employee=summary_by_employee,
+    )
+
+
+@router.get(
+    "/employee-work-hours/export",
+    summary="导出员工工时报表 Excel",
+    description="按当前筛选条件导出员工×日期汇总 Excel。",
+)
+def export_employee_work_hours_report(
+    date_from: date | None = Query(None, description="报工日期起（含）"),
+    date_to: date | None = Query(None, description="报工日期止（含）"),
+    department: str | None = Query(None, description="部门"),
+    employee_no: str | None = Query(None, description="员工工号"),
+    sort_by: str = Query("work_date", description="排序字段"),
+    sort_order: str = Query("desc", description="排序方向"),
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    sort_field = "employee_name" if sort_by == "employee_name" else "work_date"
+    sort_dir = "asc" if sort_order == "asc" else "desc"
+    base_query = _apply_work_hour_filters(
+        db,
+        date_from=date_from,
+        date_to=date_to,
+        department=department,
+        employee_no=employee_no,
+    )
+    rows = _sort_work_hour_items(
+        _build_work_hour_report_items(base_query, "employee_date"),
+        sort_by=sort_field,
+        sort_order=sort_dir,
+    )
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "员工工时报表"
+    ws.append(
+        [
+            "员工",
+            "工号",
+            "部门",
+            "班别",
+            "日期",
+            "工单数",
+            "报工工时(h)",
+            "合计工时(h)",
+        ]
+    )
+    for item in rows:
+        ws.append(
+            [
+                item.employee_name,
+                item.employee_no,
+                item.department,
+                item.shift_type_label or _work_hour_shift_label(item.shift_type),
+                item.work_date.isoformat() if item.work_date else "",
+                item.work_order_count or 0,
+                item.work_hours,
+                item.total_work_hours,
+            ]
+        )
+    buffer = BytesIO()
+    wb.save(buffer)
+    buffer.seek(0)
+    filename = f"employee_work_hours_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    return StreamingResponse(
+        buffer,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
 
 
 REPAIR_STATUS_LABELS = {
@@ -1456,324 +1930,6 @@ def export_equipment_maintenance_report(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
-
-
-def _downtime_log_duration_hours(log: EquipmentRuntimeLog) -> float:
-    if log.runtime_hours is not None and float(log.runtime_hours) > 0:
-        return round(float(log.runtime_hours), 2)
-    if log.end_at and log.start_at:
-        delta = (log.end_at - log.start_at).total_seconds() / 3600
-        return round(max(delta, 0), 2)
-    return 0.0
-
-
-def _runtime_log_to_downtime_item(
-    log: EquipmentRuntimeLog, equipment: Equipment
-) -> EquipmentDowntimeReportItem:
-    return EquipmentDowntimeReportItem(
-        id=log.id,
-        equipment_id=equipment.id,
-        equipment_code=equipment.equipment_code,
-        equipment_name=equipment.name,
-        workshop=equipment.department,
-        start_at=log.start_at,
-        end_at=log.end_at,
-        duration_hours=_downtime_log_duration_hours(log),
-        downtime_reason=log.downtime_reason or "其他",
-    )
-
-
-def _query_equipment_downtime_logs(
-    db: Session,
-    *,
-    date_from: date,
-    date_to: date,
-    workshop: str | None,
-    equipment_id: int | None,
-    downtime_reason: str | None,
-) -> list[EquipmentDowntimeReportItem]:
-    query = (
-        db.query(EquipmentRuntimeLog, Equipment)
-        .join(Equipment, EquipmentRuntimeLog.equipment_id == Equipment.id)
-        .filter(EquipmentRuntimeLog.status == "停机")
-    )
-    query = query.filter(
-        func.date(EquipmentRuntimeLog.start_at) >= date_from,
-        func.date(EquipmentRuntimeLog.start_at) <= date_to,
-    )
-    if workshop:
-        query = query.filter(Equipment.department == workshop)
-    if equipment_id:
-        query = query.filter(Equipment.id == equipment_id)
-    if downtime_reason:
-        if downtime_reason == "其他":
-            query = query.filter(
-                (EquipmentRuntimeLog.downtime_reason == downtime_reason)
-                | (EquipmentRuntimeLog.downtime_reason.is_(None))
-                | (EquipmentRuntimeLog.downtime_reason == "")
-            )
-        else:
-            query = query.filter(EquipmentRuntimeLog.downtime_reason == downtime_reason)
-    query = query.order_by(EquipmentRuntimeLog.start_at.desc(), EquipmentRuntimeLog.id.desc())
-    rows = query.all()
-    return [_runtime_log_to_downtime_item(log, eq) for log, eq in rows]
-
-
-def _summarize_downtime_items(items: list[EquipmentDowntimeReportItem]) -> EquipmentDowntimeReportSummary:
-    event_count = len(items)
-    total_hours = round(sum(item.duration_hours for item in items), 2)
-    equipment_ids = {item.equipment_id for item in items}
-    avg_hours = round(total_hours / event_count, 2) if event_count else 0.0
-    return EquipmentDowntimeReportSummary(
-        event_count=event_count,
-        total_duration_hours=total_hours,
-        avg_duration_hours=avg_hours,
-        equipment_count=len(equipment_ids),
-    )
-
-
-def _aggregate_downtime_by_equipment(
-    items: list[EquipmentDowntimeReportItem],
-) -> list[EquipmentDowntimeEquipmentRankItem]:
-    buckets: dict[int, dict] = {}
-    for item in items:
-        bucket = buckets.setdefault(
-            item.equipment_id,
-            {
-                "equipment_id": item.equipment_id,
-                "equipment_code": item.equipment_code,
-                "equipment_name": item.equipment_name,
-                "workshop": item.workshop,
-                "event_count": 0,
-                "duration_hours": 0.0,
-            },
-        )
-        bucket["event_count"] += 1
-        bucket["duration_hours"] += item.duration_hours
-    rows = [
-        EquipmentDowntimeEquipmentRankItem(
-            equipment_id=data["equipment_id"],
-            equipment_code=data["equipment_code"],
-            equipment_name=data["equipment_name"],
-            workshop=data["workshop"],
-            event_count=data["event_count"],
-            duration_hours=round(data["duration_hours"], 2),
-        )
-        for data in buckets.values()
-    ]
-    rows.sort(key=lambda row: (-row.duration_hours, -row.event_count, row.equipment_code))
-    return rows
-
-
-def _build_downtime_trend(
-    items: list[EquipmentDowntimeReportItem],
-    date_from: date,
-    date_to: date,
-) -> list[EquipmentDowntimeTrendPoint]:
-    by_date: dict[date, dict[str, float | int]] = defaultdict(
-        lambda: {"event_count": 0, "duration_hours": 0.0}
-    )
-    for item in items:
-        day = item.start_at.date() if isinstance(item.start_at, datetime) else item.start_at
-        by_date[day]["event_count"] += 1
-        by_date[day]["duration_hours"] += item.duration_hours
-    points: list[EquipmentDowntimeTrendPoint] = []
-    current = date_from
-    while current <= date_to:
-        stats = by_date.get(current, {"event_count": 0, "duration_hours": 0.0})
-        points.append(
-            EquipmentDowntimeTrendPoint(
-                period_date=current,
-                event_count=int(stats["event_count"]),
-                duration_hours=round(float(stats["duration_hours"]), 2),
-            )
-        )
-        current += timedelta(days=1)
-    return points
-
-
-def _build_downtime_dimension_rows(
-    items: list[EquipmentDowntimeReportItem],
-    key_fn,
-) -> list[EquipmentDowntimeDimensionRow]:
-    buckets: dict[str, dict[str, float | int]] = defaultdict(
-        lambda: {"event_count": 0, "duration_hours": 0.0}
-    )
-    for item in items:
-        label = key_fn(item) or "未分类"
-        buckets[label]["event_count"] += 1
-        buckets[label]["duration_hours"] += item.duration_hours
-    rows = [
-        EquipmentDowntimeDimensionRow(
-            label=label,
-            event_count=int(stats["event_count"]),
-            duration_hours=round(float(stats["duration_hours"]), 2),
-        )
-        for label, stats in buckets.items()
-    ]
-    rows.sort(key=lambda row: (-row.duration_hours, -row.event_count, row.label))
-    return rows
-
-
-def _top_equipment_by_downtime(
-    equipment_rows: list[EquipmentDowntimeEquipmentRankItem],
-    *,
-    limit: int = 10,
-) -> list[EquipmentDowntimeEquipmentRankItem]:
-    return equipment_rows[:limit]
-
-
-@router.get(
-    "/equipment-downtime/filters",
-    response_model=EquipmentDowntimeFiltersResponse,
-    summary="设备停机报表筛选选项",
-    description="返回车间、停机原因与设备下拉选项。",
-)
-def list_equipment_downtime_filters(
-    _current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    workshops = [
-        name
-        for (name,) in db.query(Equipment.department)
-        .filter(Equipment.department.isnot(None), Equipment.department != "")
-        .distinct()
-        .order_by(Equipment.department)
-        .all()
-    ]
-    equipment_rows = db.query(Equipment).order_by(Equipment.equipment_code).all()
-    equipment = [
-        EquipmentOeeFilterEquipment(
-            id=eq.id,
-            equipment_code=eq.equipment_code,
-            name=eq.name,
-            workshop=eq.department,
-            equipment_type=eq.spec_model,
-        )
-        for eq in equipment_rows
-    ]
-    return EquipmentDowntimeFiltersResponse(
-        workshops=workshops,
-        downtime_reasons=list(_DOWNTIME_REASON_OPTIONS),
-        equipment=equipment,
-    )
-
-
-@router.get(
-    "/equipment-downtime",
-    response_model=EquipmentDowntimeReportListResponse,
-    summary="设备停机报表",
-    description=(
-        "按 equipment_runtime_logs 中 status=停机 汇总每台设备的停机次数与时长；"
-        "附带按日趋势、停机原因/车间分布与 Top 设备；支持筛选与分页；默认近 7 日。"
-    ),
-)
-def list_equipment_downtime_report(
-    page: int = Query(1, ge=1, description="页码"),
-    page_size: int = Query(10, ge=1, le=100, description="每页条数"),
-    date_from: date | None = Query(None, description="停机开始日期起（含）"),
-    date_to: date | None = Query(None, description="停机开始日期止（含）"),
-    workshop: str | None = Query(None, description="车间筛选"),
-    equipment_id: int | None = Query(None, description="单台设备 ID"),
-    downtime_reason: str | None = Query(None, description="停机原因"),
-    _current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    date_from, date_to = _normalize_equipment_oee_date_range(date_from, date_to)
-    log_items = _query_equipment_downtime_logs(
-        db,
-        date_from=date_from,
-        date_to=date_to,
-        workshop=workshop,
-        equipment_id=equipment_id,
-        downtime_reason=downtime_reason,
-    )
-    summary = _summarize_downtime_items(log_items)
-    equipment_rows = _aggregate_downtime_by_equipment(log_items)
-    total = len(equipment_rows)
-    start = (page - 1) * page_size
-    page_items = equipment_rows[start : start + page_size]
-    return EquipmentDowntimeReportListResponse(
-        items=page_items,
-        total=total,
-        page=page,
-        page_size=page_size,
-        summary=summary,
-        trend=_build_downtime_trend(log_items, date_from, date_to),
-        by_reason=_build_downtime_dimension_rows(
-            log_items, lambda item: item.downtime_reason or "其他"
-        ),
-        by_workshop=_build_downtime_dimension_rows(
-            log_items, lambda item: item.workshop or "未分类"
-        ),
-        top_equipment=_top_equipment_by_downtime(equipment_rows),
-    )
-
-
-@router.get(
-    "/equipment-downtime/export",
-    summary="导出设备停机报表 Excel",
-    description="按当前筛选条件导出按设备汇总的停机报表 Excel 文件。",
-)
-def export_equipment_downtime_report(
-    date_from: date | None = Query(None, description="停机开始日期起（含）"),
-    date_to: date | None = Query(None, description="停机开始日期止（含）"),
-    workshop: str | None = Query(None, description="车间筛选"),
-    equipment_id: int | None = Query(None, description="单台设备 ID"),
-    downtime_reason: str | None = Query(None, description="停机原因"),
-    _current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    date_from, date_to = _normalize_equipment_oee_date_range(date_from, date_to)
-    log_items = _query_equipment_downtime_logs(
-        db,
-        date_from=date_from,
-        date_to=date_to,
-        workshop=workshop,
-        equipment_id=equipment_id,
-        downtime_reason=downtime_reason,
-    )
-    summary = _summarize_downtime_items(log_items)
-    equipment_rows = _aggregate_downtime_by_equipment(log_items)
-
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "按设备汇总"
-    ws.append(["停机次数", summary.event_count])
-    ws.append(["停机时长合计(h)", summary.total_duration_hours])
-    ws.append(["涉及设备台数", summary.equipment_count])
-    ws.append(["单次平均停机(h)", summary.avg_duration_hours])
-    ws.append([])
-    headers = [
-        "设备编码",
-        "设备名称",
-        "车间",
-        "停机次数",
-        "停机时长合计(h)",
-    ]
-    ws.append(headers)
-    for row in equipment_rows:
-        ws.append(
-            [
-                row.equipment_code,
-                row.equipment_name,
-                row.workshop or "",
-                row.event_count,
-                row.duration_hours,
-            ]
-        )
-
-    buffer = BytesIO()
-    wb.save(buffer)
-    buffer.seek(0)
-    filename = f"equipment_downtime_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
-    return StreamingResponse(
-        buffer,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
-
-
 
 
 @router.get(
