@@ -87,18 +87,6 @@ export const REPORT_CATALOG = [
     enabled: true,
   },
   {
-    id: 'employee-work-hours',
-    routePath: 'employee-work-hours',
-    viewFile: 'EmployeeWorkHoursReportView.vue',
-    apiFile: 'employeeWorkHours.js',
-    title: '员工工时报表',
-    description: '按日期区间与部门查询员工报工/加班工时，支持按人按日与按员工汇总',
-    icon: 'Timer',
-    menu: true,
-    hub: true,
-    enabled: true,
-  },
-  {
     id: 'pcb-production-ops',
     routePath: 'pcb-production-ops',
     viewFile: 'PcbProductionOpsReportView.vue',

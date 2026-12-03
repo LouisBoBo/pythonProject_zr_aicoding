@@ -346,58 +346,6 @@ class DailyOutputLinesResponse(BaseModel):
     lines: list[str] = Field(description="可选产线名称列表（用于筛选）")
 
 
-class EmployeeWorkHourReportItem(BaseModel):
-    """员工工时报表行。"""
-
-    employee_name: str = Field(description="员工姓名")
-    employee_no: str = Field(description="工号")
-    department: str = Field(description="所属部门")
-    project_name: str | None = Field(default=None, description="项目名称")
-    task_name: str | None = Field(default=None, description="任务名称")
-    work_date: date | None = Field(default=None, description="日期")
-    work_month: str | None = Field(default=None, description="月份（YYYY-MM）")
-    shift_type: str | None = Field(
-        default=None, description="班别编码：day=白班，night=晚班"
-    )
-    shift_type_label: str | None = Field(default=None, description="班别（白班/晚班）")
-    work_hours: float = Field(description="工时数")
-    overtime_hours: float = Field(description="加班工时")
-    approval_status: str | None = Field(default=None, description="审批/状态")
-    record_count: int | None = Field(default=None, description="明细条数（汇总维度）")
-    work_order_count: int | None = Field(default=None, description="报工工单数")
-    total_work_hours: float | None = Field(default=None, description="合计工时（含加班）")
-
-
-class EmployeeWorkHourReportListResponse(BaseModel):
-    items: list[EmployeeWorkHourReportItem]
-    total: int
-    page: int
-    page_size: int
-    dimension: str = Field(description="统计维度")
-    work_hours_sum: float = Field(description="工时合计")
-    overtime_hours_sum: float = Field(description="加班工时合计")
-    total_work_hours_sum: float = Field(default=0, description="合计工时（含加班）")
-    employee_count: int = Field(default=0, description="涉及员工人数")
-    record_count: int = Field(default=0, description="原始明细条数")
-    summary_by_employee: list[EmployeeWorkHourReportItem] = Field(
-        default_factory=list,
-        description="按员工汇总（供页面展示，最多 50 条）",
-    )
-
-
-class EmployeeWorkHourFilterEmployee(BaseModel):
-    employee_no: str
-    employee_name: str
-    department: str = Field(description="所属部门")
-
-
-class EmployeeWorkHourFiltersResponse(BaseModel):
-    departments: list[str] = Field(description="部门选项")
-    employees: list[EmployeeWorkHourFilterEmployee] = Field(description="员工选项")
-    projects: list[str] = Field(description="项目选项")
-
-
-
 class EquipmentOeeFilterEquipment(BaseModel):
     id: int = Field(description="设备 ID")
     equipment_code: str = Field(description="设备编码")
