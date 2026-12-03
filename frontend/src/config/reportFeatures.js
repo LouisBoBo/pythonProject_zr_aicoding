@@ -48,6 +48,8 @@
 // cch-20261202-report-center-add-employee-work-hours-menu-restore
 // cch-20261202-report-center-add-equipment-downtime-menu-restore-v2
 // cch-20261203-report-center-remove-equipment-downtime-feature
+// cch-20261203-report-center-add-downtime-menu
+// cch-20261203-report-center-remove-equipment-downtime-feature-final
 // cch-20261009-employee-work-hours-remove-employee-no-column
 /**
  * 报表功能注册表（唯一配置入口）。
