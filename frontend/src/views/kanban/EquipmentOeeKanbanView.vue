@@ -64,7 +64,7 @@
         <div class="kanban-card chart-card trend-card">
           <div class="card-title-row">
             <span class="card-title inline">近 {{ trendDays }} 天 OEE 趋势</span>
-            <el-radio-group v-model="trendDays" size="small" class="trend-days" @change="loadTrend">
+            <el-radio-group v-model="trendDays" size="small" class="trend-days" @change="loadKanban">
               <el-radio-button :value="7">7天</el-radio-button>
               <el-radio-button :value="14">14天</el-radio-button>
               <el-radio-button :value="30">30天</el-radio-button>
@@ -90,7 +90,6 @@ import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import VChart from 'vue-echarts'
 import { fetchEquipmentOeeKanban } from '../../api/kanbanEquipmentOee.js'
-import { fetchEquipmentOeeReport } from '../../api/reports/equipmentOee.js'
 
 use([CanvasRenderer, BarChart, LineChart, GridComponent, TooltipComponent, LegendComponent])
 
@@ -227,20 +226,6 @@ function formatPct(value) {
   return n.toFixed(2)
 }
 
-function formatDate(d) {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
-function trendDateRange(days) {
-  const end = new Date()
-  const start = new Date()
-  start.setDate(end.getDate() - (days - 1))
-  return [formatDate(start), formatDate(end)]
-}
-
 function applyKanban(resp) {
   const s = resp?.summary || {}
   summary.availability = s.availability ?? 0
@@ -251,6 +236,7 @@ function applyKanban(resp) {
   const chart = resp?.chart || {}
   rankChart.labels = chart.labels || []
   rankChart.values = chart.values || []
+  trend.value = resp?.trend || []
 }
 
 let clockTimer = null
@@ -263,36 +249,26 @@ function updateClock() {
   weekday.value = weekdays[now.getDay()]
 }
 
-async function loadTrend() {
-  const [dateFrom, dateTo] = trendDateRange(trendDays.value)
-  try {
-    const resp = await fetchEquipmentOeeReport({
-      page: 1,
-      pageSize: 1,
-      dateFrom,
-      dateTo,
-    })
-    trend.value = resp?.trend || []
-  } catch {
-    trend.value = []
-  }
-}
-
 async function loadKanban() {
   loadError.value = ''
+  loading.value = true
   try {
-    const resp = await fetchEquipmentOeeKanban({ period: period.value, limit: 30 })
+    const resp = await fetchEquipmentOeeKanban({
+      period: period.value,
+      limit: 30,
+      trendDays: trendDays.value,
+    })
     applyKanban(resp)
   } catch (err) {
     loadError.value = err.message || '加载看板数据失败'
     applyKanban(null)
+  } finally {
+    loading.value = false
   }
 }
 
 async function loadAll() {
-  loading.value = true
-  await Promise.all([loadKanban(), loadTrend()])
-  loading.value = false
+  await loadKanban()
 }
 
 onMounted(() => {

@@ -1,13 +1,14 @@
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import case, func
+from sqlalchemy import case, func, inspect
 from sqlalchemy.orm import Session
 
 from app.audit import record_audit
 from app.auth import get_current_user
 from app.database import SessionLocal, engine, get_db
 from app.models import QualityAnomaly, QualityDefectDetail, QualityMetrics, User, WorkOrder
+from app.permissions import QUALITY_WRITE, require_permissions
 from app.quality_inspection_record_store import (
     TASK_STATUS_FAILED,
     TASK_STATUS_PASSED,
@@ -45,6 +46,10 @@ ensure_quality_inspection_records_schema(engine)
 
 
 def _bootstrap_quality_inspection_records() -> None:
+    """导入阶段仅当业务表已存在时播种，避免 pytest/空库 import app 时查不存在的表。"""
+    inspector = inspect(engine)
+    if not inspector.has_table("work_orders") or not inspector.has_table("materials"):
+        return
     db = SessionLocal()
     try:
         seed_quality_inspection_records(db)
@@ -387,7 +392,7 @@ def get_anomalies(
 def close_anomaly(
     anomaly_id: int,
     payload: QualityAnomalyCloseRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permissions(QUALITY_WRITE)),
     db: Session = Depends(get_db),
 ):
     row = db.query(QualityAnomaly).filter(QualityAnomaly.id == anomaly_id).first()
@@ -579,7 +584,7 @@ def list_quality_inspection_tasks(
 def update_quality_inspection_task_status(
     task_id: int,
     payload: QualityInspectionTaskStatusUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permissions(QUALITY_WRITE)),
     db: Session = Depends(get_db),
 ):
     """检验任务状态流转：待检 → 合格 / 不合格。"""

@@ -15,7 +15,9 @@ from app.routers.reports import (
     _average_metric,
     _build_equipment_oee_report_items,
     _build_equipment_oee_summary,
+    _build_equipment_oee_trend,
     _empty_equipment_oee_summary,
+    _normalize_equipment_oee_date_range,
 )
 
 router = APIRouter(prefix="/api/kanban", tags=["kanban-equipment-oee"])
@@ -66,6 +68,22 @@ def _aggregate_ranking_by_equipment(items) -> list[dict]:
     return rows
 
 
+def _serialize_trend(points) -> list[dict]:
+    return [
+        {
+            "period_date": p.period_date.isoformat(),
+            "oee": p.oee,
+            "availability": p.availability,
+            "performance": p.performance,
+            "quality": p.quality,
+            "utilization_rate": p.utilization_rate,
+            "startup_rate": p.startup_rate,
+            "downtime_hours": p.downtime_hours,
+        }
+        for p in points
+    ]
+
+
 @router.get(
     "/equipment-oee",
     summary="设备 OEE 看板",
@@ -77,6 +95,12 @@ def _aggregate_ranking_by_equipment(items) -> list[dict]:
 def equipment_oee_kanban(
     period: str = Query("day", pattern="^(day|week|month)$", description="day | week | month"),
     limit: int = Query(20, ge=1, le=100, description="排行最多返回条数"),
+    trend_days: int | None = Query(
+        None,
+        ge=1,
+        le=90,
+        description="若指定则额外返回近 N 天全厂 OEE 趋势（看板折线图用）",
+    ),
     _current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -84,6 +108,16 @@ def equipment_oee_kanban(
     items = _build_equipment_oee_report_items(
         db, date_from, date_to, workshop=None, equipment_type=None, equipment_id=None
     )
+    trend: list[dict] = []
+    if trend_days is not None:
+        t_to = date.today()
+        t_from = t_to - timedelta(days=trend_days - 1)
+        t_from, t_to = _normalize_equipment_oee_date_range(t_from, t_to)
+        trend_items = _build_equipment_oee_report_items(
+            db, t_from, t_to, workshop=None, equipment_type=None, equipment_id=None
+        )
+        trend = _serialize_trend(_build_equipment_oee_trend(trend_items))
+
     if not items:
         empty = _empty_equipment_oee_summary()
         return {
@@ -98,6 +132,7 @@ def equipment_oee_kanban(
             },
             "ranking": [],
             "chart": {"labels": [], "values": []},
+            "trend": trend,
         }
 
     summary = _build_equipment_oee_summary(items)
@@ -118,4 +153,5 @@ def equipment_oee_kanban(
             "labels": [r["equipment_name"] for r in top_for_chart],
             "values": [r["oee"] for r in top_for_chart],
         },
+        "trend": trend,
     }

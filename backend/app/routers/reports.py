@@ -32,8 +32,17 @@ from app.models import (
 from app.schemas import (
     DailyOutputLinesResponse,
     DailyOutputReportItem,
+    EquipmentDowntimeDimensionRow,
+    EquipmentDowntimeEquipmentRankItem,
+    EquipmentDowntimeFiltersResponse,
+    EquipmentDowntimeReportItem,
+    EquipmentDowntimeReportListResponse,
+    EquipmentDowntimeReportSummary,
+    EquipmentDowntimeTrendPoint,
     EquipmentOeeFilterEquipment,
+    EquipmentOeeFiltersResponse,
     EquipmentOeeReportItem,
+    EquipmentOeeReportListResponse,
     EquipmentOeeSummary,
     EquipmentOeeTrendPoint,
     EquipmentInspectionFilterDevice,
@@ -62,6 +71,8 @@ from app.zr_esc_mes_query import query_pcb_production_ops
 router = APIRouter(prefix="/api/reports", tags=["报表中心"])
 
 WIP_METRIC = "wip"
+
+_DOWNTIME_REASON_OPTIONS = ("计划停机", "故障停机", "换型调试", "缺料待料", "其他")
 
 
 class DailyOutputReportItemOut(DailyOutputReportItem):
@@ -855,6 +866,10 @@ def get_equipment_repair_report_detail(
     return _repair_to_detail(repair)
 
 
+# 报表/看板日期窗上限，避免超大区间拖垮内存与 CPU
+_MAX_EQUIPMENT_REPORT_SPAN_DAYS = 366
+
+
 def _normalize_equipment_oee_date_range(
     date_from: date | None, date_to: date | None
 ) -> tuple[date, date]:
@@ -865,6 +880,12 @@ def _normalize_equipment_oee_date_range(
         date_from = date_to - timedelta(days=6)
     if date_from > date_to:
         date_from, date_to = date_to, date_from
+    span_days = (date_to - date_from).days + 1
+    if span_days > _MAX_EQUIPMENT_REPORT_SPAN_DAYS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"日期范围不能超过 {_MAX_EQUIPMENT_REPORT_SPAN_DAYS} 天",
+        )
     return date_from, date_to
 
 
@@ -1050,6 +1071,167 @@ def _build_equipment_oee_trend(items: list[EquipmentOeeReportItem]) -> list[Equi
             )
         )
     return trend
+
+
+@router.get(
+    "/equipment-metrics/filters",
+    response_model=EquipmentOeeFiltersResponse,
+    summary="设备报表筛选选项",
+    description="返回车间、设备型号/类型、设备列表下拉选项。",
+)
+def list_equipment_metrics_filters(
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    workshops = [
+        name
+        for (name,) in db.query(Equipment.department)
+        .filter(Equipment.department.isnot(None), Equipment.department != "")
+        .distinct()
+        .order_by(Equipment.department)
+        .all()
+    ]
+    equipment_types = [
+        name
+        for (name,) in db.query(Equipment.spec_model)
+        .filter(Equipment.spec_model.isnot(None), Equipment.spec_model != "")
+        .distinct()
+        .order_by(Equipment.spec_model)
+        .all()
+    ]
+    equipment_rows = db.query(Equipment).order_by(Equipment.equipment_code).all()
+    equipment = [
+        EquipmentOeeFilterEquipment(
+            id=eq.id,
+            equipment_code=eq.equipment_code,
+            name=eq.name,
+            workshop=eq.department,
+            equipment_type=eq.spec_model,
+        )
+        for eq in equipment_rows
+    ]
+    return EquipmentOeeFiltersResponse(
+        workshops=workshops,
+        equipment_types=equipment_types,
+        equipment=equipment,
+    )
+
+
+@router.get(
+    "/equipment-metrics",
+    response_model=EquipmentOeeReportListResponse,
+    summary="设备报表",
+    description=(
+        "按日期范围、车间、设备型号/单台设备查询 OEE 与稼动指标。"
+        "返回汇总指标卡、趋势序列与明细分页。"
+    ),
+)
+def list_equipment_metrics_report(
+    page: int = Query(1, ge=1, description="页码"),
+    page_size: int = Query(10, ge=1, le=100, description="每页条数"),
+    date_from: date | None = Query(None, description="日期起（含）"),
+    date_to: date | None = Query(None, description="日期止（含）"),
+    workshop: str | None = Query(None, description="车间筛选"),
+    equipment_type: str | None = Query(None, description="设备类型（型号）筛选"),
+    equipment_id: int | None = Query(None, description="单台设备 ID"),
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    date_from, date_to = _normalize_equipment_oee_date_range(date_from, date_to)
+    all_items = _build_equipment_oee_report_items(
+        db,
+        date_from=date_from,
+        date_to=date_to,
+        workshop=workshop,
+        equipment_type=equipment_type,
+        equipment_id=equipment_id,
+    )
+    total = len(all_items)
+    summary = _build_equipment_oee_summary(all_items)
+    trend = _build_equipment_oee_trend(all_items)
+    start = (page - 1) * page_size
+    page_items = all_items[start : start + page_size]
+    return EquipmentOeeReportListResponse(
+        items=page_items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        summary=summary,
+        trend=trend,
+    )
+
+
+@router.get(
+    "/equipment-metrics/export",
+    summary="导出设备报表 Excel",
+    description="按当前筛选条件导出设备 OEE 与稼动指标明细 Excel。",
+)
+def export_equipment_metrics_report(
+    date_from: date | None = Query(None, description="日期起（含）"),
+    date_to: date | None = Query(None, description="日期止（含）"),
+    workshop: str | None = Query(None, description="车间筛选"),
+    equipment_type: str | None = Query(None, description="设备类型（型号）筛选"),
+    equipment_id: int | None = Query(None, description="单台设备 ID"),
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    date_from, date_to = _normalize_equipment_oee_date_range(date_from, date_to)
+    rows = _build_equipment_oee_report_items(
+        db,
+        date_from=date_from,
+        date_to=date_to,
+        workshop=workshop,
+        equipment_type=equipment_type,
+        equipment_id=equipment_id,
+    )
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "设备报表"
+    headers = [
+        "设备编号",
+        "设备名称",
+        "车间",
+        "设备型号",
+        "日期",
+        "OEE(%)",
+        "时间稼动率(%)",
+        "性能稼动率(%)",
+        "良率(%)",
+        "稼动率(%)",
+        "开机率(%)",
+        "停机时长(h)",
+        "产量",
+    ]
+    ws.append(headers)
+    for item in rows:
+        ws.append(
+            [
+                item.equipment_code,
+                item.equipment_name,
+                item.workshop or "",
+                item.equipment_type or "",
+                item.period_date.isoformat(),
+                item.oee,
+                item.availability,
+                item.performance,
+                item.quality,
+                item.utilization_rate,
+                item.startup_rate,
+                item.downtime_hours,
+                item.output_qty if item.output_qty is not None else "",
+            ]
+        )
+
+    buffer = BytesIO()
+    wb.save(buffer)
+    buffer.seek(0)
+    filename = f"equipment_metrics_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    return StreamingResponse(
+        buffer,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 def _inspection_item_to_report_row(
@@ -1446,6 +1628,258 @@ def export_equipment_maintenance_report(
         buffer,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _downtime_log_duration_hours(log: EquipmentRuntimeLog) -> float:
+    if log.runtime_hours is not None and float(log.runtime_hours) > 0:
+        return round(float(log.runtime_hours), 2)
+    if log.end_at and log.start_at:
+        delta = (log.end_at - log.start_at).total_seconds() / 3600
+        return round(max(delta, 0), 2)
+    return 0.0
+
+
+def _runtime_log_to_downtime_item(
+    log: EquipmentRuntimeLog, equipment: Equipment
+) -> EquipmentDowntimeReportItem:
+    return EquipmentDowntimeReportItem(
+        id=log.id,
+        equipment_id=equipment.id,
+        equipment_code=equipment.equipment_code,
+        equipment_name=equipment.name,
+        workshop=equipment.department,
+        start_at=log.start_at,
+        end_at=log.end_at,
+        duration_hours=_downtime_log_duration_hours(log),
+        downtime_reason=log.downtime_reason or "其他",
+    )
+
+
+def _query_equipment_downtime_logs(
+    db: Session,
+    *,
+    date_from: date,
+    date_to: date,
+    workshop: str | None,
+    equipment_id: int | None,
+    downtime_reason: str | None,
+) -> list[EquipmentDowntimeReportItem]:
+    query = (
+        db.query(EquipmentRuntimeLog, Equipment)
+        .join(Equipment, EquipmentRuntimeLog.equipment_id == Equipment.id)
+        .filter(EquipmentRuntimeLog.status == "停机")
+    )
+    query = query.filter(
+        func.date(EquipmentRuntimeLog.start_at) >= date_from,
+        func.date(EquipmentRuntimeLog.start_at) <= date_to,
+    )
+    if workshop:
+        query = query.filter(Equipment.department == workshop)
+    if equipment_id:
+        query = query.filter(Equipment.id == equipment_id)
+    if downtime_reason:
+        if downtime_reason == "其他":
+            query = query.filter(
+                (EquipmentRuntimeLog.downtime_reason == downtime_reason)
+                | (EquipmentRuntimeLog.downtime_reason.is_(None))
+                | (EquipmentRuntimeLog.downtime_reason == "")
+            )
+        else:
+            query = query.filter(EquipmentRuntimeLog.downtime_reason == downtime_reason)
+    query = query.order_by(EquipmentRuntimeLog.start_at.desc(), EquipmentRuntimeLog.id.desc())
+    rows = query.all()
+    return [_runtime_log_to_downtime_item(log, eq) for log, eq in rows]
+
+
+def _summarize_downtime_items(items: list[EquipmentDowntimeReportItem]) -> EquipmentDowntimeReportSummary:
+    event_count = len(items)
+    total_hours = round(sum(item.duration_hours for item in items), 2)
+    equipment_ids = {item.equipment_id for item in items}
+    avg_hours = round(total_hours / event_count, 2) if event_count else 0.0
+    return EquipmentDowntimeReportSummary(
+        event_count=event_count,
+        total_duration_hours=total_hours,
+        avg_duration_hours=avg_hours,
+        equipment_count=len(equipment_ids),
+    )
+
+
+def _aggregate_downtime_by_equipment(
+    items: list[EquipmentDowntimeReportItem],
+) -> list[EquipmentDowntimeEquipmentRankItem]:
+    buckets: dict[int, dict] = {}
+    for item in items:
+        bucket = buckets.setdefault(
+            item.equipment_id,
+            {
+                "equipment_id": item.equipment_id,
+                "equipment_code": item.equipment_code,
+                "equipment_name": item.equipment_name,
+                "workshop": item.workshop,
+                "event_count": 0,
+                "duration_hours": 0.0,
+            },
+        )
+        bucket["event_count"] += 1
+        bucket["duration_hours"] += item.duration_hours
+    rows = [
+        EquipmentDowntimeEquipmentRankItem(
+            equipment_id=data["equipment_id"],
+            equipment_code=data["equipment_code"],
+            equipment_name=data["equipment_name"],
+            workshop=data["workshop"],
+            event_count=data["event_count"],
+            duration_hours=round(data["duration_hours"], 2),
+        )
+        for data in buckets.values()
+    ]
+    rows.sort(key=lambda row: (-row.duration_hours, -row.event_count, row.equipment_code))
+    return rows
+
+
+def _build_downtime_trend(
+    items: list[EquipmentDowntimeReportItem],
+    date_from: date,
+    date_to: date,
+) -> list[EquipmentDowntimeTrendPoint]:
+    by_date: dict[date, dict[str, float | int]] = defaultdict(
+        lambda: {"event_count": 0, "duration_hours": 0.0}
+    )
+    for item in items:
+        day = item.start_at.date() if isinstance(item.start_at, datetime) else item.start_at
+        by_date[day]["event_count"] += 1
+        by_date[day]["duration_hours"] += item.duration_hours
+    points: list[EquipmentDowntimeTrendPoint] = []
+    current = date_from
+    while current <= date_to:
+        stats = by_date.get(current, {"event_count": 0, "duration_hours": 0.0})
+        points.append(
+            EquipmentDowntimeTrendPoint(
+                period_date=current,
+                event_count=int(stats["event_count"]),
+                duration_hours=round(float(stats["duration_hours"]), 2),
+            )
+        )
+        current += timedelta(days=1)
+    return points
+
+
+def _build_downtime_dimension_rows(
+    items: list[EquipmentDowntimeReportItem],
+    key_fn,
+) -> list[EquipmentDowntimeDimensionRow]:
+    buckets: dict[str, dict[str, float | int]] = defaultdict(
+        lambda: {"event_count": 0, "duration_hours": 0.0}
+    )
+    for item in items:
+        label = key_fn(item) or "未分类"
+        buckets[label]["event_count"] += 1
+        buckets[label]["duration_hours"] += item.duration_hours
+    rows = [
+        EquipmentDowntimeDimensionRow(
+            label=label,
+            event_count=int(stats["event_count"]),
+            duration_hours=round(float(stats["duration_hours"]), 2),
+        )
+        for label, stats in buckets.items()
+    ]
+    rows.sort(key=lambda row: (-row.duration_hours, -row.event_count, row.label))
+    return rows
+
+
+def _top_equipment_by_downtime(
+    equipment_rows: list[EquipmentDowntimeEquipmentRankItem],
+    *,
+    limit: int = 10,
+) -> list[EquipmentDowntimeEquipmentRankItem]:
+    return equipment_rows[:limit]
+
+
+@router.get(
+    "/equipment-downtime/filters",
+    response_model=EquipmentDowntimeFiltersResponse,
+    summary="停机报表筛选选项",
+    description="返回车间、停机原因与设备下拉选项。",
+)
+def list_equipment_downtime_filters(
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    workshops = [
+        name
+        for (name,) in db.query(Equipment.department)
+        .filter(Equipment.department.isnot(None), Equipment.department != "")
+        .distinct()
+        .order_by(Equipment.department)
+        .all()
+    ]
+    equipment_rows = db.query(Equipment).order_by(Equipment.equipment_code).all()
+    equipment = [
+        EquipmentOeeFilterEquipment(
+            id=eq.id,
+            equipment_code=eq.equipment_code,
+            name=eq.name,
+            workshop=eq.department,
+            equipment_type=eq.spec_model,
+        )
+        for eq in equipment_rows
+    ]
+    return EquipmentDowntimeFiltersResponse(
+        workshops=workshops,
+        downtime_reasons=list(_DOWNTIME_REASON_OPTIONS),
+        equipment=equipment,
+    )
+
+
+@router.get(
+    "/equipment-downtime",
+    response_model=EquipmentDowntimeReportListResponse,
+    summary="停机报表",
+    description=(
+        "按 equipment_runtime_logs 中 status=停机 汇总每台设备的停机次数与时长；"
+        "附带按日趋势、停机原因/车间分布与 Top 设备；支持筛选与分页；默认近 7 日。"
+    ),
+)
+def list_equipment_downtime_report(
+    page: int = Query(1, ge=1, description="页码"),
+    page_size: int = Query(10, ge=1, le=100, description="每页条数"),
+    date_from: date | None = Query(None, description="停机开始日期起（含）"),
+    date_to: date | None = Query(None, description="停机开始日期止（含）"),
+    workshop: str | None = Query(None, description="车间筛选"),
+    equipment_id: int | None = Query(None, description="单台设备 ID"),
+    downtime_reason: str | None = Query(None, description="停机原因"),
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    date_from, date_to = _normalize_equipment_oee_date_range(date_from, date_to)
+    log_items = _query_equipment_downtime_logs(
+        db,
+        date_from=date_from,
+        date_to=date_to,
+        workshop=workshop,
+        equipment_id=equipment_id,
+        downtime_reason=downtime_reason,
+    )
+    summary = _summarize_downtime_items(log_items)
+    equipment_rows = _aggregate_downtime_by_equipment(log_items)
+    total = len(equipment_rows)
+    start = (page - 1) * page_size
+    page_items = equipment_rows[start : start + page_size]
+    return EquipmentDowntimeReportListResponse(
+        items=page_items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        summary=summary,
+        trend=_build_downtime_trend(log_items, date_from, date_to),
+        by_reason=_build_downtime_dimension_rows(
+            log_items, lambda item: item.downtime_reason or "其他"
+        ),
+        by_workshop=_build_downtime_dimension_rows(
+            log_items, lambda item: item.workshop or "未分类"
+        ),
+        top_equipment=_top_equipment_by_downtime(equipment_rows),
     )
 
 

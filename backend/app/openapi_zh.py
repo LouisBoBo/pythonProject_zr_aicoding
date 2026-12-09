@@ -468,6 +468,17 @@ API_ZH: dict[tuple[str, str], dict[str, str]] = {
         "summary": "日产报表产线选项",
         "description": "返回产线名称列表，供日产报表筛选下拉使用。",
     },
+    ("GET", "/api/reports/equipment-downtime"): {
+        "summary": "停机报表",
+        "description": (
+            "按 equipment_runtime_logs 中 status=停机 汇总每台设备的停机次数与时长；"
+            "附带按日趋势、停机原因/车间分布与 Top 设备；支持筛选与分页；默认近 7 日。"
+        ),
+    },
+    ("GET", "/api/reports/equipment-downtime/filters"): {
+        "summary": "停机报表筛选选项",
+        "description": "返回车间、停机原因与设备下拉选项。",
+    },
     ("GET", "/api/reports/equipment-metrics"): {
         "summary": "设备报表",
         "description": (

@@ -381,6 +381,12 @@ class EquipmentOeeSummary(BaseModel):
     startup_rate: float = Field(description="开机率均值（%）")
     downtime_hours: float = Field(description="停机时长合计（小时）")
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def uptime_rate(self) -> float:
+        """与 startup_rate 同义，供设备报表前端兼容。"""
+        return self.startup_rate
+
 
 class EquipmentOeeTrendPoint(BaseModel):
     period_date: date = Field(description="日期")
@@ -391,6 +397,92 @@ class EquipmentOeeTrendPoint(BaseModel):
     utilization_rate: float = Field(description="稼动率（%）")
     startup_rate: float = Field(description="开机率（%）")
     downtime_hours: float = Field(description="停机时长（小时）")
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def uptime_rate(self) -> float:
+        return self.startup_rate
+
+
+class EquipmentOeeFiltersResponse(BaseModel):
+    workshops: list[str] = Field(description="车间选项")
+    equipment_types: list[str] = Field(description="设备类型选项")
+    equipment: list[EquipmentOeeFilterEquipment] = Field(description="设备选项")
+
+
+class EquipmentOeeReportListResponse(BaseModel):
+    items: list[EquipmentOeeReportItem]
+    total: int
+    page: int
+    page_size: int
+    summary: EquipmentOeeSummary
+    trend: list[EquipmentOeeTrendPoint]
+
+
+class EquipmentDowntimeReportItem(BaseModel):
+    """设备停机报表行（运行日志中 status=停机 的时段）。"""
+
+    id: int = Field(description="运行日志 ID")
+    equipment_id: int = Field(description="设备 ID")
+    equipment_code: str = Field(description="设备编码")
+    equipment_name: str = Field(description="设备名称")
+    workshop: str | None = Field(default=None, description="车间/部门")
+    start_at: datetime = Field(description="停机开始时间")
+    end_at: datetime | None = Field(default=None, description="停机结束时间")
+    duration_hours: float = Field(description="停机时长（小时）")
+    downtime_reason: str | None = Field(default=None, description="停机原因")
+
+
+class EquipmentDowntimeReportSummary(BaseModel):
+    event_count: int = Field(description="停机次数")
+    total_duration_hours: float = Field(description="停机时长合计（小时）")
+    avg_duration_hours: float = Field(default=0, description="单次平均停机时长（小时）")
+    equipment_count: int = Field(default=0, description="涉及设备台数")
+
+
+class EquipmentDowntimeTrendPoint(BaseModel):
+    period_date: date = Field(description="日期")
+    event_count: int = Field(description="当日停机次数")
+    duration_hours: float = Field(description="当日停机时长合计（小时）")
+
+
+class EquipmentDowntimeDimensionRow(BaseModel):
+    label: str = Field(description="维度名称（原因/车间等）")
+    event_count: int = Field(description="停机次数")
+    duration_hours: float = Field(description="停机时长合计（小时）")
+
+
+class EquipmentDowntimeEquipmentRankItem(BaseModel):
+    equipment_id: int = Field(description="设备 ID")
+    equipment_code: str = Field(description="设备编码")
+    equipment_name: str = Field(description="设备名称")
+    workshop: str | None = Field(default=None, description="车间")
+    event_count: int = Field(description="停机次数")
+    duration_hours: float = Field(description="停机时长合计（小时）")
+
+
+class EquipmentDowntimeReportListResponse(BaseModel):
+    items: list[EquipmentDowntimeEquipmentRankItem]
+    total: int
+    page: int
+    page_size: int
+    summary: EquipmentDowntimeReportSummary
+    trend: list[EquipmentDowntimeTrendPoint] = Field(default_factory=list, description="按日趋势")
+    by_reason: list[EquipmentDowntimeDimensionRow] = Field(
+        default_factory=list, description="按停机原因汇总"
+    )
+    by_workshop: list[EquipmentDowntimeDimensionRow] = Field(
+        default_factory=list, description="按车间汇总"
+    )
+    top_equipment: list[EquipmentDowntimeEquipmentRankItem] = Field(
+        default_factory=list, description="停机时长 Top 设备"
+    )
+
+
+class EquipmentDowntimeFiltersResponse(BaseModel):
+    workshops: list[str] = Field(description="车间选项")
+    downtime_reasons: list[str] = Field(description="停机原因选项")
+    equipment: list[EquipmentOeeFilterEquipment] = Field(description="设备选项")
 
 
 KanbanBoardCategory = Literal["production", "quality", "equipment", "warehouse", "general"]

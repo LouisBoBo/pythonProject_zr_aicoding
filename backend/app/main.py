@@ -76,6 +76,7 @@ from app.routers import materials as materials_router
 from app.material_purchase import backfill_material_purchase_profiles
 from app.seed_analytics import backfill_recent_operational_data, seed_analytics_data
 from app.permissions import seed_rbac
+from app.quality_inspection_record_store import seed_quality_inspection_records
 
 
 def seed_default_user():
@@ -1395,6 +1396,11 @@ async def lifespan(app: FastAPI):
     backfill_recent_operational_data()
     ensure_inventory_stock_backfill()
     ensure_material_inbound_backfill()
+    db = SessionLocal()
+    try:
+        seed_quality_inspection_records(db)
+    finally:
+        db.close()
     yield
 
 

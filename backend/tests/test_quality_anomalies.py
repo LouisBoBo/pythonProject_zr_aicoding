@@ -144,3 +144,25 @@ def test_close_anomaly_requires_handler_and_note(client, auth_headers, anomalies
         headers=auth_headers,
     ).json()
     assert open_list["total"] == 0
+
+
+def test_close_anomaly_forbidden_for_readonly_user(client, db_session, anomalies):
+    db_session.add(
+        User(username="qa_reader", hashed_password=hash_password("pass123"), role="user")
+    )
+    db_session.commit()
+    token = client.post(
+        "/api/auth/login",
+        json={
+            "username": "qa_reader",
+            "password": "pass123",
+            "enterprise_code": "前海中软",
+        },
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    resp = client.post(
+        f"/api/quality/anomalies/{anomalies[0].id}/close",
+        headers=headers,
+        json={"handler": "只读", "resolution_note": "不应成功"},
+    )
+    assert resp.status_code == 403

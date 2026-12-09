@@ -18,6 +18,7 @@ SALES_WRITE = "sales.write"
 MESSAGES_WRITE = "messages.write"
 KANBAN_WRITE = "kanban.write"
 EQUIPMENT_WRITE = "equipment.write"
+QUALITY_WRITE = "quality.write"
 WORK_HOURS_APPROVE = "work_hours.approve"
 REPORTS_READ = "reports.read"
 SETTINGS_ADMIN = "settings.admin"
@@ -32,6 +33,7 @@ ALL_PERMISSION_CODES: list[tuple[str, str]] = [
     (MESSAGES_WRITE, "消息中心写操作"),
     (KANBAN_WRITE, "看板配置写操作"),
     (EQUIPMENT_WRITE, "设备台账写操作"),
+    (QUALITY_WRITE, "品质异常关闭与检验判定写操作"),
     (WORK_HOURS_APPROVE, "员工工时审批"),
     (REPORTS_READ, "报表只读"),
     (SETTINGS_ADMIN, "系统设置管理"),
@@ -49,6 +51,7 @@ ROLE_DEFAULT_PERMISSIONS: dict[str, list[str]] = {
         MESSAGES_WRITE,
         KANBAN_WRITE,
         EQUIPMENT_WRITE,
+        QUALITY_WRITE,
         WORK_HOURS_APPROVE,
         REPORTS_READ,
         EMPLOYEES_READ,
