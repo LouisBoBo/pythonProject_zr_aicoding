@@ -49,6 +49,7 @@ from app.routers import (
     device_dashboard,
     devices,
     equipment,
+    equipment_fault_alarm,
     equipment_maintenance,
     equipment_maintenance_records,
     equipment_repair,
@@ -1319,6 +1320,7 @@ app.include_router(device_dashboard.router)
 app.include_router(devices.router)
 app.include_router(inspection.router)
 app.include_router(equipment.router)
+app.include_router(equipment_fault_alarm.router)
 app.include_router(equipment_maintenance.router)
 app.include_router(equipment_maintenance_records.router)
 app.include_router(equipment_repair.router)
