@@ -472,6 +472,7 @@ const menuGroups = computed(() => {
             { path: '/equipment/maintenance-orders', title: '保养工单', icon: Tools },
             { path: '/equipment/maintenance', title: '设备保养', icon: Document },
             { path: '/equipment/repairs', title: '维修管理', icon: SetUp },
+            { path: '/equipment/faults', title: '设备故障', icon: Warning },
           ],
         },
         {

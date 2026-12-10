@@ -21,6 +21,7 @@ import MaintenanceOrdersView from '../views/equipment/MaintenanceOrdersView.vue'
 import MaintenanceRecordsView from '../views/equipment/MaintenanceRecordsView.vue'
 import RepairManagement from '../views/equipment/RepairManagement.vue'
 import RepairDetail from '../views/equipment/RepairDetail.vue'
+import FaultSimulationView from '../views/equipment/FaultSimulationView.vue'
 import MaterialInventoryView from '../views/warehouse/MaterialInventoryView.vue'
 import InventoryLowStockAlertView from '../views/InventoryLowStockAlertView.vue'
 import MaterialInboundListView from '../views/warehouse/MaterialInboundListView.vue'
@@ -135,6 +136,12 @@ const router = createRouter({
           name: 'equipment-repair-detail',
           component: RepairDetail,
           meta: { title: '维修详情', ...authRequired },
+        },
+        {
+          path: 'equipment/faults',
+          name: 'equipment-faults',
+          component: FaultSimulationView,
+          meta: { title: '设备故障', ...authRequired },
         },
         { path: 'inspection/dashboard', redirect: { path: '/equipment/inspection', query: { tab: 'dashboard' } } },
         { path: 'inspection/records', redirect: (to) => ({ path: '/equipment/inspection', query: { tab: 'records', ...to.query } }) },
