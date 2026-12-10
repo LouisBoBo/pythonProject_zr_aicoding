@@ -593,6 +593,173 @@ curl -X POST http://127.0.0.1:8009/api/auth/login \
 - **数据来源**：数据库查询/写入
 - **鉴权**：需要登录 Token
 
+### 设备故障采集
+
+> 设备故障页联调：人工模拟 MES 故障事件，可批量录入、逐条上报，经本机 equipment-failure 入站服务（`pythonProject_dingtai`，与 AI 诊断同进程同端口）完成「落账 → 排队 → 降噪 → AI 诊断 → 企业微信告警」。
+
+#### 参与角色与部署拓扑
+
+| 角色 | 本机地址 | 职责 |
+| --- | --- | --- |
+| 前端（Vue） | `http://127.0.0.1:5175` | 设备故障页：录入采集清单、逐条上报、轮询状态 |
+| 后端（FastAPI） | `http://127.0.0.1:8009` | 登录鉴权、组装事件、代取入站 token、探测入站健康 |
+| 入站服务（FastAPI） | `http://127.0.0.1:8000` | 校验、幂等落账、排队、降噪、AI 诊断、企微推送 |
+| 维修管理 AI 诊断 | `http://113.90.149.166:19770/dingtai-api` | 返回 Markdown 故障分析与解决方案 |
+| 企业微信机器人 | `https://qyapi.weixin.qq.com/cgi-bin/webhook/send` | 出站告警卡片 |
+
+浏览器不接触入站 token：token 由服务生成在 `~/.zhongruan/equipment-failure/credentials/alarm_ingest.token`，后端通过回环管理接口 `GET /api/alarms/ingest-token` 读取。
+
+#### 端到端流程图
+
+```mermaid
+flowchart TD
+    U["前端：填写表单 → 加入采集清单（可多条）"] --> SUB["逐条点「上报」"]
+    SUB --> R1["zr 后端 POST /api/equipment-fault-alarms/simulate<br/>（登录鉴权 + 组装事件）"]
+    R1 --> R2["回环读取 GET /api/alarms/ingest-token"]
+    R2 --> I1["POST /hooks/mes/alarms<br/>Authorization: Bearer token"]
+    I1 --> V{"token / 入站契约校验"}
+    V -- "失败" --> E["400 / 401 / 413"]
+    V -- "通过" --> ID{"event_id 是否已存在"}
+    ID -- "是" --> DUP["200 duplicate=true<br/>返回已有事件状态"]
+    ID -- "否" --> ACK["先落账，立即 200 accepted=true<br/>status=queued"]
+    ACK --> L[("事件账本<br/>alarms/events/*.json")]
+    L --> Q["业务队列<br/>同设备串行（在途 1）/ 全局并发 2<br/>单设备排队上限 3 / 非 critical TTL 900s"]
+    Q --> POL{"降噪策略（按序判定）"}
+    POL -- "抑制" --> SUP["suppressed<br/>status_reason 记录原因"]
+    SUP -. 仅计数类抑制，每 15 分钟且 ≥2 条 .-> DIG["抑制摘要卡片"]
+    POL -- "放行" --> AI["AI 诊断（失败重试 1 次）"]
+    AI -- "成功" --> OK1["analyzing → analyzed<br/>诊断卡片"]
+    AI -- "失败" --> OK2["analyzed<br/>status_reason=ai_unavailable<br/>降级卡片（仍推送）"]
+    OK1 --> PUSH["pushing → 企业微信 Webhook"]
+    OK2 --> PUSH
+    DIG --> PUSH
+    PUSH -- "sent / dry_run" --> DONE["pushed"]
+    PUSH -- "skipped / failed" --> FAIL["failed<br/>wecom_unconfigured / wecom_failed"]
+
+    U -. 每 2s 轮询（最长 2 分钟） .-> POLL["GET /api/equipment-fault-alarms/status"]
+    POLL --> SVC["zr 后端探测 /hooks/mes/alarms/health<br/>并读取 GET /api/alarms/events"]
+    SVC -. 读取 .-> L
+    SVC --> UI["清单状态列 + 最近故障事件表刷新<br/>（可查看 AI 诊断）"]
+```
+
+#### 前端使用流程（多条采集、逐条上报）
+
+1. 填写左侧表单：设备、故障码必填；严重度默认 `high`，发生时间留空则取当前时间。
+2. 点「加入采集清单」把当前表单快照加入清单，可重复多次，形成多条待上报采集。
+3. 在「采集清单」点某一行的「上报」，该条独立调用 `POST /simulate`；每条都会生成自己的 `event_id`（留空时由后端生成）。
+4. 上报成功后该行显示实际事件 ID 与状态，按钮禁用防重复；失败显示「失败」标签，可再次点「上报」重试；「删除」可移出清单。
+5. 提交后前端每 2 秒轮询 `GET /status`，清单状态列与「最近故障事件」表同步刷新；AI 诊断完成后可在事件表点「查看」。
+
+> 同设备同故障码在服务端只保留最新一条（旧的记 `superseded`）。测排队请用不同故障码或不同设备；同设备在途只允许 1 条，所以同一设备的多次上报会按 FIFO 依次分析、依次推送，不同设备最多 2 条并行。
+
+#### 端到端步骤（与流程图对应）
+
+1. 前端逐条提交后，后端组装事件（`equipment_code`、`fault_code`、`severity`、`occurred_at` 等）并读取入站 token。
+2. 后端携带 `Authorization: Bearer <token>` 调用 `POST http://127.0.0.1:8000/hooks/mes/alarms`。
+3. 入站服务校验 token 与字段契约；按 `event_id` 幂等落账后立即 200 ACK（`status=queued`），重复投递返回 `duplicate=true`。
+4. 事件进入业务队列：同设备串行、全局并发受控；同设备同故障码只保留最新一条。
+5. 出队后执行降噪策略：恢复事件、critical、严重度门槛、静默时段、小时配额、活跃态升级、冷却。
+6. 放行事件调用维修管理 AI 诊断；失败自动重试，仍失败则用降级卡片继续推送。
+7. 推送企业微信（可 dry-run），成功记 `pushed`（`delivery_status=sent|dry_run`），失败记 `failed` 并带错误码。
+8. 前端轮询状态接口，后端探测入站健康并读取最近 20 条事件（含 `diagnosis`），页面实时展示。
+
+#### 事件状态机
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: 入站受理（快 ACK）
+    queued --> analyzing: 出队，降噪放行
+    queued --> suppressed: 降噪抑制
+    queued --> superseded: 同设备同码被替代 / 排队溢出
+    queued --> expired: 非 critical 排队超时（默认 900s）
+    analyzing --> analyzed: AI 成功（携带 diagnosis）
+    analyzing --> analyzed: AI 失败（降级卡片，ai_unavailable）
+    analyzed --> pushing
+    pushing --> pushed: 企微 sent / dry_run
+    pushing --> failed: 企微 skipped / 发送失败
+    pushing --> failed: 进程重启（interrupted_during_push）
+    analyzing --> queued: 进程重启恢复
+    analyzed --> queued: 进程重启恢复
+    pushed --> [*]
+    failed --> [*]
+    suppressed --> [*]
+    superseded --> [*]
+    expired --> [*]
+```
+
+| 状态 | 含义 | 终态 |
+| --- | --- | --- |
+| `queued` | 已受理入队，等待出队 | 否 |
+| `analyzing` | 正在调用 AI 诊断 | 否 |
+| `analyzed` | 诊断完成（含降级），准备推送 | 否 |
+| `pushing` | 正在投递企业微信 | 否 |
+| `pushed` | 推送成功（`delivery_status=sent` 或 `dry_run`） | 是 |
+| `suppressed` | 被降噪策略抑制，`status_reason` 记录原因 | 是 |
+| `superseded` | 被同设备同故障码的新事件替代，或排队溢出 | 是 |
+| `expired` | 非 critical 排队超过 TTL | 是 |
+| `failed` | 推送失败或推送中进程重启 | 是 |
+
+#### 队列与降噪规则
+
+| 队列规则 | 默认 | 说明 |
+| --- | --- | --- |
+| 单设备在途 | 1 | 同设备事件串行处理 |
+| 全局并发 | 2 | 不同设备最多 2 条并行 |
+| 单设备排队上限 | 3 | 溢出淘汰最旧的非 critical |
+| critical 例外 | — | 不受单设备排队/在途槽位限制，仍受全局并发限制 |
+| 非 critical 排队 TTL | 900s | 超时记 `expired` |
+| 幂等键 | `event_id` | 重复投递不重复推送 |
+| 重启恢复 | 自动 | `analyzing/analyzed` 回队列；`pushing` 记失败 |
+
+降噪按顺序判定（命中即停）：
+
+| 顺序 | 条件 | 结果 |
+| --- | --- | --- |
+| 1 | 恢复事件且此前未推送过 | `suppressed / cleared_not_notified`，不计数 |
+| 2 | `severity=critical` | 直接放行 |
+| 3 | 严重度低于 `ALARM_MIN_SEVERITY_TO_PUSH` | `suppressed / below_min_severity`，不计数 |
+| 4 | 静默时段（`ALARM_QUIET_HOURS`） | `suppressed / quiet_hours`，计数进摘要 |
+| 5 | 单设备小时推送达上限 | `suppressed / hourly_cap`，计数进摘要 |
+| 6 | 同一故障活跃且严重度未升级 | `suppressed / state_unchanged`，计数进摘要 |
+| 7 | 同设备同故障码冷却期内 | `suppressed / cooldown`，计数进摘要 |
+
+> 完整参数与默认值见 `pythonProject_dingtai/docs/README.md` 的「设备故障告警采集（并入本服务）」章节；本机联调实例启动时推送门槛为 `high`。
+
+#### 接口定义
+
+##### 模拟故障采集
+
+- **方法 / 路径**：`POST` `/api/equipment-fault-alarms/simulate`
+- **说明**：组装故障事件并投递本机 Webhook（默认 `http://127.0.0.1:8000/hooks/mes/alarms`，可用 `DEVICE_ALARM_WEBHOOK_URL` 覆盖）；入站 token 由该服务的 `GET /api/alarms/ingest-token` 下发（可用 `DEVICE_ALARM_INGEST_TOKEN` 覆盖），仅后端读取；返回受理状态与上游响应。
+- **数据来源**：调用本机 equipment-failure 入站服务（`pythonProject_dingtai`）
+- **鉴权**：需要登录 Token
+
+##### 设备故障入站状态
+
+- **方法 / 路径**：`GET` `/api/equipment-fault-alarms/status`
+- **说明**：探测入站健康并返回最近 20 条故障事件；事件内含 `diagnosis`（维修管理 AI 诊断结论）。
+- **数据来源**：调用本机 equipment-failure 管理接口
+- **鉴权**：需要登录 Token
+
+#### 异常与排查
+
+| 现象 | 可能原因 | 处理 |
+| --- | --- | --- |
+| 页面「Webhook 未连接」 | 8000 入站服务未启动或地址不一致 | `curl http://127.0.0.1:8000/hooks/mes/alarms/health`，启动 `pythonProject_dingtai` |
+| 上报返回 503「未获取到 token」 | 入站服务未启动 / token 接口不可达 | 启动服务，或设置 `DEVICE_ALARM_INGEST_TOKEN` |
+| `failed` + `wecom_unconfigured` | 企微推送未开启或未配置 key | 设置 `WECOM_PUSH_ENABLED=1`、`WECOM_WEBHOOK_KEY` |
+| 显示「已推送」但群里没消息 | 服务以 dry-run 启动 | 查看 `delivery_status` 是否为 `dry_run`，以 `WECOM_PUSH_DRY_RUN=0` 重启 |
+| `suppressed` + `below_min_severity` | 严重度低于推送门槛 | 检查 `ALARM_MIN_SEVERITY_TO_PUSH`（默认 `medium`） |
+| `suppressed` + `cooldown` | 同设备同故障码冷却中 | 换故障码或等待冷却（默认 300s） |
+| `suppressed` + `state_unchanged` | 同一故障活跃且未升级 | 等待活跃超时（默认 1800s）或升级严重度 |
+| `suppressed` + `quiet_hours` / `hourly_cap` | 静默时段 / 单设备小时配额 | 调整 `ALARM_QUIET_HOURS` / 配额 |
+| `superseded` | 同设备同码被新事件替代，或排队溢出 | 测排队改用不同故障码/设备 |
+| `expired` | 排队超过 TTL | 降低上报频率或调大 `ALARM_QUEUE_TTL_SEC` |
+
+> 入站服务对接状态：✅ 已对接（2026-12-10 本机验证）。入站能力已并入 `pythonProject_dingtai`（与 AI 诊断同进程、同端口 8000，取代原 `pythonProject_EquipmentFailure` 的 18901 独立服务）；健康标识 `service=equipment-failure-service`，token 经 `/api/alarms/ingest-token` 下发，事件账本在 `~/.zhongruan/equipment-failure`。原 18901 实例的验证结论（投递 `E1042` 后 `analyzing → pushed`、AI 诊断正常、`WECOM_PUSH_DRY_RUN=0` 实测 `delivery_status=sent`、5 条清单逐条上报串行分析）在并入后沿用同一契约。
+
+> AI 诊断对接状态：✅ 已对接（2026-12-09 本机验证）。中转接口 `POST http://113.90.149.166:19770/dingtai-api/api/equipment/ai-diagnose`，入参 `equipmentCode`/`faultDesc`（可选 `equipmentName`、`user`），返回 `data.diagnosis` Markdown 故障分析与解决方案；Dify Key 仅存中转服务端。
+
 ### 设备看板
 
 > 设备运行状态、OEE、利用率、告警与产量
