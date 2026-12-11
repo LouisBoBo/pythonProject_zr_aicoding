@@ -15,43 +15,51 @@
 // cch-20261018-report-center-remove-employee-work-hours-menu
 // cch-20261019-report-center-add-employee-work-hours-menu
 // cch-20261027-report-center-remove-employee-work-hours
-// cch-20261018-report-center-remove-equipment-downtime-menu
-// cch-20261021-report-center-add-equipment-downtime-menu
-// cch-20261021-report-center-remove-employee-work-hours-menu
-// cch-20261021-report-center-add-employee-work-hours-menu
-// cch-20261027-report-center-remove-equipment-downtime-menu
 // cch-20261027-report-center-add-employee-work-hours-menu
+// cch-20261018-report-center-remove-equipment-downtime-menu
 // cch-20261027-report-center-add-equipment-downtime-menu
-// cch-20261110-report-center-remove-equipment-downtime-menu
-// cch-20261110-report-center-add-equipment-downtime-menu
-// cch-20261111-report-center-add-employee-work-hours-menu
-// cch-20261111-report-center-remove-employee-work-hours-menu
-// cch-20261111-161039-report-center-add-employee-work-hours-menu
-// cch-20261111-report-center-remove-equipment-downtime-menu
-// cch-20261112-report-center-remove-employee-work-hours-menu
-// cch-20261112-report-center-add-employee-work-hours-menu
-// cch-20261112-141510-report-center-remove-employee-work-hours-menu
-// cch-20261112-report-center-add-downtime-menu
-// cch-20261112-report-center-remove-equipment-downtime-menu
-// cch-20261113-report-center-add-employee-work-hours-menu
-// cch-20261116-170952-report-center-add-downtime-menu
-// cch-20261202-report-center-remove-equipment-downtime-menu
-// cch-20261202-report-center-remove-employee-work-hours-menu
-// cch-20261202-report-center-add-employee-work-hours-menu
-// cch-20261202-report-center-remove-employee-work-hours-full
-// cch-20261202-report-center-add-equipment-downtime-menu
-// cch-20261202-report-center-remove-equipment-downtime-menu-full
-// cch-20261202-report-center-add-employee-timesheet-menu
-// cch-20261202-report-center-remove-employee-timesheet-menu
-// cch-20261202-report-center-add-equipment-downtime-menu-restore
-// cch-20261202-report-center-remove-equipment-downtime-feature
-// cch-20261202-report-center-add-employee-work-hours-menu-restore
-// cch-20261202-report-center-add-equipment-downtime-menu-restore-v2
-// cch-20261203-report-center-remove-equipment-downtime-feature
-// cch-20261203-report-center-add-downtime-menu
-// cch-20261203-report-center-remove-equipment-downtime-feature-final
+// cch-20261105-report-center-remove-equipment-downtime-menu
+// cch-20261105-report-center-remove-employee-work-hours-menu
+// cch-20261105-report-center-add-employee-work-hours-menu
+// cch-20261105-report-center-remove-employee-work-hours-full
 // cch-20261203-report-center-add-downtime-menu-restore
 // cch-20261009-employee-work-hours-remove-employee-no-column
+// cch-20261106-report-center-add-employee-work-hours-menu
+// cch-20261106-report-center-remove-employee-work-hours-full
+// cch-20261106-report-center-add-employee-work-hours-implement
+// cch-20261106-report-center-remove-employee-work-hours-menu-route-page
+// cch-20261106-report-center-add-downtime-report-menu
+// cch-20261106-report-center-remove-downtime-report-menu-route-page-api
+// cch-20261106-report-center-add-employee-work-hours-by-employee
+// cch-20261106-report-center-remove-employee-work-hours-menu-route-page-api
+// cch-20261106-report-center-add-employee-work-hours-report-full
+// cch-20261106-report-center-add-downtime-report-menu-route-page-api
+// cch-20261106-report-center-remove-downtime-report-full-chain
+// cch-20261106-report-center-remove-employee-work-hours-full-chain
+// cch-20261106-report-center-add-employee-work-hours-report-full-implement
+// cch-20261106-report-center-add-downtime-report-full-implement
+// cch-20261106-report-center-add-employee-work-hours-daily-menu
+// cch-20261106-report-center-remove-downtime-report-full-chain
+// cch-20261106-report-center-remove-employee-work-hours-menu-route-page
+// cch-20261106-report-center-add-employee-work-hours-by-employee-attendance
+// cch-20261106-report-center-add-downtime-report-menu-route-page-api-full
+// cch-20261106-report-center-remove-downtime-report-menu-route-page-api-full-chain
+// cch-20261106-report-center-remove-employee-work-hours-menu-route-page
+// cch-20261106-report-center-add-employee-work-hours-menu-route-page-api-full
+// cch-20261106-report-center-remove-employee-work-hours-menu-route-page
+// cch-20261106-report-center-add-downtime-report-menu-route-page-api-full-implement
+// cch-20261106-report-center-remove-downtime-report-menu-route-page-only
+// cch-20261106-report-center-enable-downtime-report-menu-hub-route
+// cch-20261117-report-center-add-downtime-report-menu-route-page-api-full
+// cch-20261106-report-center-remove-downtime-report-menu-route-page-api-backend-full
+// cch-20261106-report-center-add-employee-work-hours-mvp-menu
+// cch-20261106-report-center-remove-employee-work-hours-menu-route-page-api-full-chain
+// cch-20261109-report-center-add-employee-work-hours-menu-route-page-api-full
+// cch-20261117-report-center-remove-employee-work-hours-menu-route-page-api-full
+// cch-20261117-employee-work-hours-remove-menu-route-page-api-backend
+// cch-20261117-report-center-remove-downtime-report-menu-route-page
+// cch-20261117-report-center-add-employee-work-hours-menu-route-page-api-full
+// cch-20261117-report-center-remove-employee-work-hours-menu-route-page-api-full-chain
 /**
  * 报表功能注册表（唯一配置入口）。
  * 开发流水线偏好见 mesDevPipelinePreferences.js；侧栏「报表中心」菜单由此表驱动。
@@ -81,7 +89,7 @@ export const REPORT_CATALOG = [
     title: '日产报表',
     // 列表在「计划产量」与「实际产量」之间展示「订单号」，数据来自 /api/reports/daily-output 的 order_no
     description:
-      '按日 / 车间 / 产线查看计划产量、订单号、实际产量、达成率、不良与工时、生产人员',
+      '按日 / 车间 / 产线查看计划产量、订单号、实际产量、达成率、不良与生产人员（工时数据已下线，列恒为 0）',
     icon: 'DataAnalysis',
     menu: true,
     hub: true,
@@ -107,7 +115,7 @@ export const REPORT_CATALOG = [
     apiFile: 'pcbProductionOps.js',
     title: 'PCB 生产运营分析',
     description:
-      'MES 连通与近 7 日产出/工单趋势、在制与异常核查；仅实际量与工时，作废口径列为盲区',
+      'MES 连通与近 7 日产出/工单趋势、在制与异常核查；仅实际量（工时数据已下线），作废口径列为盲区',
     icon: 'TrendCharts',
     menu: false,
     hub: false,

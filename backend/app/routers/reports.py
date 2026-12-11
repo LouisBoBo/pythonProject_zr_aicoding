@@ -4,16 +4,14 @@ from io import BytesIO
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from openpyxl import Workbook
 from pydantic import BaseModel, Field
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import (
     Device,
-    EmployeeWorkHour,
     Equipment,
     EquipmentMaintenanceOrder,
     EquipmentOeeSnapshot,
@@ -201,40 +199,6 @@ def _resolve_daily_output_line_ids(
     return line_ids
 
 
-def _build_work_hour_staff_maps(
-    db: Session,
-    *,
-    date_from: date,
-    date_to: date,
-) -> tuple[dict[tuple[date, str], float], dict[tuple[date, str], set[str]], dict[date, float], dict[date, set[str]]]:
-    """构建 (日期, 部门/车间) 与日期维度的工时、人员映射。"""
-    workshop_hours: dict[tuple[date, str], float] = defaultdict(float)
-    workshop_staff: dict[tuple[date, str], set[str]] = defaultdict(set)
-    date_hours: dict[date, float] = defaultdict(float)
-    date_staff: dict[date, set[str]] = defaultdict(set)
-
-    rows = (
-        db.query(EmployeeWorkHour)
-        .filter(
-            EmployeeWorkHour.work_date >= date_from,
-            EmployeeWorkHour.work_date <= date_to,
-        )
-        .all()
-    )
-    for row in rows:
-        work_date = _as_date(row.work_date)
-        hours = float(row.work_hours or 0)
-        dept = (row.department or "").strip()
-        date_hours[work_date] += hours
-        date_staff[work_date].add(row.employee_name)
-        if dept:
-            key = (work_date, dept)
-            workshop_hours[key] += hours
-            workshop_staff[key].add(row.employee_name)
-
-    return workshop_hours, workshop_staff, date_hours, date_staff
-
-
 def _build_daily_output_line_device_map(
     db: Session,
     line_rows: list[ProductionLine],
@@ -310,28 +274,6 @@ def _build_daily_output_order_no_map(
     }
 
 
-def _lookup_work_hour_staff(
-    report_date: date,
-    workshop: str | None,
-    *,
-    workshop_hours: dict[tuple[date, str], float],
-    workshop_staff: dict[tuple[date, str], set[str]],
-    date_hours: dict[date, float],
-    date_staff: dict[date, set[str]],
-) -> tuple[float, str | None]:
-    """优先按车间匹配工时记录，否则回退到当日汇总。"""
-    hours = 0.0
-    names: set[str] = set()
-    if workshop:
-        hours = workshop_hours.get((report_date, workshop), 0.0)
-        names = workshop_staff.get((report_date, workshop), set())
-    if not hours and not names:
-        hours = date_hours.get(report_date, 0.0)
-        names = date_staff.get(report_date, set())
-    staff = "、".join(sorted(names)) if names else None
-    return round(hours, 2), staff
-
-
 def _build_daily_output_rows(
     db: Session,
     *,
@@ -340,7 +282,7 @@ def _build_daily_output_rows(
     production_line: str | None,
     workshop: str | None,
 ) -> list[DailyOutputReportItemOut]:
-    """按日 / 车间 / 产线聚合产量事实与计划，并关联设备、工时与生产人员。"""
+    """按日 / 车间 / 产线聚合产量事实与计划，并关联设备（工时与生产人员已下线，恒为 0 / 空）。"""
     line_ids = _resolve_daily_output_line_ids(
         db, production_line=production_line, workshop=workshop
     )
@@ -408,9 +350,6 @@ def _build_daily_output_rows(
         db, day_start=day_start, day_end=day_end, line_ids=line_ids
     )
 
-    wh_maps = _build_work_hour_staff_maps(db, date_from=date_from, date_to=date_to)
-    workshop_hours, workshop_staff, date_hours, date_staff = wh_maps
-
     keys: set[tuple] = set()
     out_map: dict[tuple, tuple[int, int, float]] = {}
     for row in output_rows:
@@ -435,14 +374,8 @@ def _build_daily_output_rows(
         actual_qty, defect_qty, area_output = out_map.get((report_date, line_id), (0, 0, 0.0))
         plan_qty = plan_map.get((report_date, line_id), 0)
         line_workshop = workshop_map.get(line_id)
-        work_hours, production_staff = _lookup_work_hour_staff(
-            report_date,
-            line_workshop,
-            workshop_hours=workshop_hours,
-            workshop_staff=workshop_staff,
-            date_hours=date_hours,
-            date_staff=date_staff,
-        )
+        work_hours = 0.0
+        production_staff = None
         achievement = round(actual_qty / plan_qty * 100, 2) if plan_qty else 0.0
         defect_rate = (
             round(defect_qty / (actual_qty + defect_qty) * 100, 2)
@@ -478,8 +411,8 @@ def _build_daily_output_rows(
     description=(
         "按生产日期、车间、产线聚合日产量："
         "实际/不良来自 production_output_records，计划来自 production_plans，"
-        "设备来自 equipment / line_capacity_snapshots，"
-        "工时与生产人员来自 employee_work_hours。"
+        "设备来自 equipment / line_capacity_snapshots；"
+        "工时与生产人员已下线，列恒为 0 / 空。"
         "默认查询近 7 日（含今天）；支持单日/区间、车间、产线筛选与分页。"
         "报表中心「日产报表」页数据来自本接口。"
     ),
@@ -796,6 +729,8 @@ def export_equipment_repair_report(
         fault_category=fault_category,
     )
     rows = query.order_by(EquipmentRepair.created_at.desc(), EquipmentRepair.id.desc()).all()
+
+    from openpyxl import Workbook  # 延迟导入，避免启动时 openpyxl 读盘卡住
 
     wb = Workbook()
     ws = wb.active
@@ -1184,6 +1119,8 @@ def export_equipment_metrics_report(
         equipment_type=equipment_type,
         equipment_id=equipment_id,
     )
+
+    from openpyxl import Workbook  # 延迟导入，避免启动时 openpyxl 读盘卡住
 
     wb = Workbook()
     ws = wb.active
@@ -1581,6 +1518,8 @@ def export_equipment_maintenance_report(
     summary = _calc_maintenance_report_summary(orders)
     rows = _flatten_maintenance_orders_for_report(orders)
 
+    from openpyxl import Workbook  # 延迟导入，避免启动时 openpyxl 读盘卡住
+
     wb = Workbook()
     summary_ws = wb.active
     summary_ws.title = "计划执行情况"
@@ -1888,7 +1827,7 @@ def list_equipment_downtime_report(
     summary="PCB 生产运营分析",
     description=(
         "MES 状态、近 7 日产出/工单趋势（按实际返回日期对齐时间窗）、"
-        "在制 10 单与异常三单核查；作废口径列为盲区，仅展示实际量与工时。"
+        "在制 10 单与异常三单核查；作废口径列为盲区，仅展示实际量（工时数据已下线）。"
     ),
 )
 def get_pcb_production_ops_report(
