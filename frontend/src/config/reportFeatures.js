@@ -24,6 +24,7 @@
 // cch-20261105-report-center-remove-employee-work-hours-full
 // cch-20261203-report-center-add-downtime-menu-restore
 // cch-20261216-report-center-remove-equipment-downtime-menu
+// cch-20261216-report-center-add-equipment-downtime-menu-restore
 // cch-20261009-employee-work-hours-remove-employee-no-column
 // cch-20261106-report-center-add-employee-work-hours-menu
 // cch-20261106-report-center-remove-employee-work-hours-full
@@ -111,6 +112,18 @@ export const REPORT_CATALOG = [
     description:
       '按员工与日期汇总工单报工工时（work_order_labor_records）；加班列无独立数据源时显示为 —',
     icon: 'User',
+    menu: true,
+    hub: true,
+    enabled: true,
+  },
+  {
+    id: 'equipment-downtime',
+    routePath: 'equipment-downtime',
+    viewFile: 'EquipmentDowntimeReportView.vue',
+    apiFile: 'equipmentDowntime.js',
+    title: '停机报表',
+    description: '按日期范围查询设备停机次数与时长，支持车间、设备与停机原因筛选',
+    icon: 'Odometer',
     menu: true,
     hub: true,
     enabled: true,
