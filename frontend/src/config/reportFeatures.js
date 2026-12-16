@@ -66,6 +66,7 @@
 // cch-20261216-report-center-add-employee-work-hours-menu-labor-records-restore
 // cch-20261216-report-center-remove-employee-work-hours-menu-route-page-api-full
 // cch-20261216-report-center-add-employee-work-hours-menu-labor-records-full
+// cch-20261216-report-center-add-employee-timesheet-report-labor-records
 /**
  * 报表功能注册表（唯一配置入口）。
  * 开发流水线偏好见 mesDevPipelinePreferences.js；侧栏「报表中心」菜单由此表驱动。
@@ -97,6 +98,19 @@ export const REPORT_CATALOG = [
     description:
       '按日 / 车间 / 产线查看计划产量、订单号、实际产量、达成率、不良与生产人员（工时数据已下线，列恒为 0）',
     icon: 'DataAnalysis',
+    menu: true,
+    hub: true,
+    enabled: true,
+  },
+  {
+    id: 'employee-work-hours',
+    routePath: 'employee-work-hours',
+    viewFile: 'EmployeeWorkHoursReportView.vue',
+    apiFile: 'employeeWorkHours.js',
+    title: '员工时报表',
+    description:
+      '按员工与日期汇总工单报工工时（work_order_labor_records）；加班列无独立数据源时显示为 —',
+    icon: 'User',
     menu: true,
     hub: true,
     enabled: true,

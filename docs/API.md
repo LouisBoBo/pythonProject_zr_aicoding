@@ -107,8 +107,8 @@ curl -X POST http://127.0.0.1:8009/api/auth/login \
 | 品质管理 | `GET` | `/api/quality/top-defects` | Top 不良项 |
 | 品质管理 | `GET` | `/api/quality/trend` | 品质趋势 |
 | 仓储看板 | `GET` | `/api/warehouse/dashboard` | 仓储看板数据 |
-| 报表中心 | `GET` | `/api/reports/equipment-downtime` | 停机报表（汇总、趋势、分页） |
-| 报表中心 | `GET` | `/api/reports/equipment-downtime/filters` | 停机报表筛选选项 |
+| 报表中心 | `GET` | `/api/reports/employee-work-hours` | 员工时报表（按员工×日期汇总报工工时） |
+| 报表中心 | `GET` | `/api/reports/employee-work-hours/filters` | 员工时报表筛选选项（部门列表） |
 | 报表中心 | `GET` | `/api/reports/equipment-metrics` | 设备报表（OEE 与稼动指标） |
 | 报表中心 | `GET` | `/api/reports/equipment-metrics/filters` | 设备报表筛选选项 |
 | 报表中心 | `GET` | `/api/reports/equipment-metrics/export` | 导出设备报表 Excel |
