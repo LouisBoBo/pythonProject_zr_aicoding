@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 
+import os
 from datetime import date, datetime, timedelta
 
 from fastapi import FastAPI
@@ -80,13 +81,17 @@ from app.quality_inspection_record_store import seed_quality_inspection_records
 
 
 def seed_default_user():
+    """首次启动时创建 admin 账号；口令须由环境变量 BOOTSTRAP_ADMIN_PASSWORD 注入，未配置则跳过。"""
+    bootstrap_password = os.environ.get("BOOTSTRAP_ADMIN_PASSWORD")
+    if not bootstrap_password:
+        return
     db = SessionLocal()
     try:
         if not db.query(User).filter(User.username == "admin").first():
             db.add(
                 User(
                     username="admin",
-                    hashed_password=hash_password("admin123"),
+                    hashed_password=hash_password(bootstrap_password),
                     role="admin",
                 )
             )
@@ -1016,7 +1021,8 @@ def ensure_equipment_downtime_sample_logs():
         equipment_rows = db.query(Equipment).order_by(Equipment.id).limit(6).all()
         if not equipment_rows:
             return
-        reasons = ["换料", "故障", "待料", "保养", "其他"]
+        # 与报表中心停机原因下拉（reports._DOWNTIME_REASON_OPTIONS）保持一致
+        reasons = ["计划停机", "故障停机", "换型调试", "缺料待料", "其他"]
         now = datetime.utcnow()
         added = 0
         for idx, eq in enumerate(equipment_rows):
@@ -1181,8 +1187,17 @@ def seed_employees():
         db.close()
 
 
+def _skip_startup_seed() -> bool:
+    """pytest 下由 tests/conftest 置位，避免每个 TestClient 重复灌种子拖慢套件。"""
+    return os.environ.get("ZR_SKIP_STARTUP_SEED", "").lower() in ("1", "true", "yes")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if _skip_startup_seed():
+        yield
+        return
+
     Base.metadata.create_all(bind=engine)
     drop_employee_work_hours_table()
     ensure_material_purchase_fields()

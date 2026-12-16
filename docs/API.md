@@ -7,7 +7,7 @@
 | 认证方式 | Header：`Authorization: Bearer <access_token>` |
 | 数据来源 | **全部业务接口从数据库查询/写入，无 Mock** |
 | 表结构文档 | [DATABASE_SCHEMA.md](./DATABASE_SCHEMA.md) |
-| 文档版本 | 2026-08-17 |
+| 文档版本 | 2026-12-16 |
 
 ---
 
@@ -109,11 +109,13 @@ curl -X POST http://127.0.0.1:8009/api/auth/login \
 | 仓储看板 | `GET` | `/api/warehouse/dashboard` | 仓储看板数据 |
 | 报表中心 | `GET` | `/api/reports/employee-work-hours` | 员工时报表（按员工×日期汇总报工工时） |
 | 报表中心 | `GET` | `/api/reports/employee-work-hours/filters` | 员工时报表筛选选项（部门列表） |
+| 报表中心 | `GET` | `/api/reports/equipment-downtime` | 停机报表（运行日志停机明细） |
+| 报表中心 | `GET` | `/api/reports/equipment-downtime/filters` | 停机报表筛选选项 |
 | 报表中心 | `GET` | `/api/reports/equipment-metrics` | 设备报表（OEE 与稼动指标） |
 | 报表中心 | `GET` | `/api/reports/equipment-metrics/filters` | 设备报表筛选选项 |
 | 报表中心 | `GET` | `/api/reports/equipment-metrics/export` | 导出设备报表 Excel |
 
-**合计：79 个接口**
+**合计：81 个接口**
 
 ---
 
@@ -866,6 +868,24 @@ stateDiagram-v2
 - **方法 / 路径**：`GET` `/api/warehouse/dashboard`
 - **说明**：从仓库、库位、物料、库存余额、库存流水表聚合：总库存、SKU 数、库位使用率、周转率、出入库趋势、预警、库位分布、实时流水与物料明细表。
 - **数据来源**：数据库查询/写入
+- **鉴权**：需要登录 Token
+
+### 报表中心
+
+> 生产、设备、人员等统计报表（明细查询与筛选）
+
+#### 停机报表
+
+- **方法 / 路径**：`GET` `/api/reports/equipment-downtime`
+- **说明**：分页查询 `equipment_runtime_logs` 中 `status=停机` 的明细记录；支持 Query：`date_from` / `date_to`（停机开始日期，含边界）、`workshop`（车间）、`equipment_id`（设备 ID）、`downtime_reason`（停机原因）、`page` / `page_size`；默认近 7 日，日期跨度上限与设备类报表一致；按停机开始时间降序。
+- **数据来源**：数据库查询
+- **鉴权**：需要登录 Token
+
+#### 停机报表筛选选项
+
+- **方法 / 路径**：`GET` `/api/reports/equipment-downtime/filters`
+- **说明**：返回车间列表、停机原因预设项与设备下拉选项（编码、名称、车间）。
+- **数据来源**：数据库查询
 - **鉴权**：需要登录 Token
 
 ---

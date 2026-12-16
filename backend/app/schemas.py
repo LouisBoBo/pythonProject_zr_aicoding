@@ -419,6 +419,33 @@ class EquipmentOeeReportListResponse(BaseModel):
     trend: list[EquipmentOeeTrendPoint]
 
 
+class EquipmentDowntimeReportItem(BaseModel):
+    """停机报表明细行（equipment_runtime_logs，status=停机）。"""
+
+    id: int = Field(description="运行日志 ID")
+    equipment_id: int = Field(description="设备 ID")
+    equipment_code: str = Field(description="设备编码")
+    equipment_name: str = Field(description="设备名称")
+    workshop: str | None = Field(default=None, description="车间/部门")
+    start_at: datetime = Field(description="停机开始时间")
+    end_at: datetime | None = Field(default=None, description="停机结束时间")
+    duration_hours: float = Field(description="停机时长（小时）")
+    downtime_reason: str | None = Field(default=None, description="停机原因")
+
+
+class EquipmentDowntimeReportListResponse(BaseModel):
+    items: list[EquipmentDowntimeReportItem]
+    total: int
+    page: int
+    page_size: int
+
+
+class EquipmentDowntimeFiltersResponse(BaseModel):
+    workshops: list[str] = Field(description="车间选项")
+    downtime_reasons: list[str] = Field(description="停机原因选项")
+    equipment: list[EquipmentOeeFilterEquipment] = Field(description="设备选项")
+
+
 KanbanBoardCategory = Literal["production", "quality", "equipment", "warehouse", "general"]
 KanbanBoardStatus = Literal["draft", "active", "archived"]
 
