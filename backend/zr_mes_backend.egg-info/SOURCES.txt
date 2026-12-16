@@ -5,6 +5,7 @@ backend/app/audit.py
 backend/app/auth.py
 backend/app/config.py
 backend/app/database.py
+backend/app/equipment_repair_pcb_seed.py
 backend/app/main.py
 backend/app/material_outbound_store.py
 backend/app/material_purchase.py
@@ -17,6 +18,7 @@ backend/app/schemas.py
 backend/app/schemas_material_outbound.py
 backend/app/schemas_quality_inspection.py
 backend/app/seed_analytics.py
+backend/app/work_order_labor_seed.py
 backend/app/work_order_utils.py
 backend/app/zr_esc_mes_query.py
 backend/app/routers/__init__.py
@@ -27,9 +29,9 @@ backend/app/routers/dashboard.py
 backend/app/routers/dev_pipeline.py
 backend/app/routers/device_dashboard.py
 backend/app/routers/devices.py
-backend/app/routers/employee_work_hours.py
 backend/app/routers/employees.py
 backend/app/routers/equipment.py
+backend/app/routers/equipment_fault_alarm.py
 backend/app/routers/equipment_maintenance.py
 backend/app/routers/equipment_maintenance_records.py
 backend/app/routers/equipment_repair.py
@@ -55,16 +57,13 @@ backend/app/routers/workbuddy.py
 backend/scripts/align_today_business_data.py
 backend/scripts/validate_business_associations.py
 backend/scripts/validate_business_data.py
+backend/tests/conftest.py
 backend/tests/db_sync.py
 backend/tests/test_auth.py
 backend/tests/test_dashboard.py
 backend/tests/test_device_dashboard.py
-backend/tests/test_downtime_report_catalog.py
-backend/tests/test_employee_work_hours_list.py
-backend/tests/test_employee_work_hours_report.py
-backend/tests/test_employee_work_hours_report_catalog.py
 backend/tests/test_employees.py
-backend/tests/test_equipment_downtime_report.py
+backend/tests/test_equipment_metrics_report.py
 backend/tests/test_global_search.py
 backend/tests/test_kanban_boards.py
 backend/tests/test_kanban_equipment_oee.py

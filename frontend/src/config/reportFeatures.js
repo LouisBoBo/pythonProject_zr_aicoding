@@ -23,6 +23,7 @@
 // cch-20261105-report-center-add-employee-work-hours-menu
 // cch-20261105-report-center-remove-employee-work-hours-full
 // cch-20261203-report-center-add-downtime-menu-restore
+// cch-20261216-report-center-remove-equipment-downtime-menu
 // cch-20261009-employee-work-hours-remove-employee-no-column
 // cch-20261106-report-center-add-employee-work-hours-menu
 // cch-20261106-report-center-remove-employee-work-hours-full
@@ -60,6 +61,11 @@
 // cch-20261117-report-center-remove-downtime-report-menu-route-page
 // cch-20261117-report-center-add-employee-work-hours-menu-route-page-api-full
 // cch-20261117-report-center-remove-employee-work-hours-menu-route-page-api-full-chain
+// cch-20261216-report-center-add-employee-work-hours-menu-labor-records
+// cch-20261216-report-center-remove-employee-work-hours-full-chain
+// cch-20261216-report-center-add-employee-work-hours-menu-labor-records-restore
+// cch-20261216-report-center-remove-employee-work-hours-menu-route-page-api-full
+// cch-20261216-report-center-add-employee-work-hours-menu-labor-records-full
 /**
  * 报表功能注册表（唯一配置入口）。
  * 开发流水线偏好见 mesDevPipelinePreferences.js；侧栏「报表中心」菜单由此表驱动。
@@ -91,19 +97,6 @@ export const REPORT_CATALOG = [
     description:
       '按日 / 车间 / 产线查看计划产量、订单号、实际产量、达成率、不良与生产人员（工时数据已下线，列恒为 0）',
     icon: 'DataAnalysis',
-    menu: true,
-    hub: true,
-    enabled: true,
-  },
-  {
-    id: 'equipment-downtime',
-    routePath: 'equipment-downtime',
-    viewFile: 'EquipmentDowntimeReportView.vue',
-    apiFile: 'equipmentDowntime.js',
-    title: '停机报表',
-    menuTitle: '停机报表',
-    description: '按日期范围查询设备停机次数与时长，支持车间、设备与停机原因筛选',
-    icon: 'Odometer',
     menu: true,
     hub: true,
     enabled: true,
