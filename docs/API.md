@@ -112,10 +112,8 @@ curl -X POST http://127.0.0.1:8009/api/auth/login \
 | 报表中心 | `GET` | `/api/reports/equipment-metrics` | 设备报表（OEE 与稼动指标） |
 | 报表中心 | `GET` | `/api/reports/equipment-metrics/filters` | 设备报表筛选选项 |
 | 报表中心 | `GET` | `/api/reports/equipment-metrics/export` | 导出设备报表 Excel |
-| 报表中心 | `GET` | `/api/reports/equipment-downtime` | 停机报表（按设备汇总停机次数与时长，含趋势与分布） |
-| 报表中心 | `GET` | `/api/reports/equipment-downtime/filters` | 停机报表筛选选项（车间、设备、停机原因） |
 
-**合计：81 个接口**
+**合计：79 个接口**
 
 ---
 
