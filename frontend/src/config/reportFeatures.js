@@ -107,19 +107,6 @@ export const REPORT_CATALOG = [
     enabled: true,
   },
   {
-    id: 'equipment-downtime',
-    routePath: 'equipment-downtime',
-    viewFile: 'EquipmentDowntimeReportView.vue',
-    apiFile: 'equipmentDowntime.js',
-    title: '停机报表',
-    description:
-      '按时间范围查询设备停机明细（equipment_runtime_logs，status=停机），含停机时段与原因',
-    icon: 'Timer',
-    menu: true,
-    hub: true,
-    enabled: true,
-  },
-  {
     id: 'pcb-production-ops',
     routePath: 'pcb-production-ops',
     viewFile: 'PcbProductionOpsReportView.vue',

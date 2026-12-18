@@ -1,11 +1,4 @@
-// cch-20261216-report-center-equipment-downtime-page-route-wire
 import { REPORT_CATALOG } from '../config/reportFeatures.js'
-import EquipmentDowntimeReportView from '../views/reports/EquipmentDowntimeReportView.vue'
-
-/** 停机报表等需在路由层显式 import 的视图（避免 glob/沙箱同步遗漏导致菜单无页） */
-const PINNED_REPORT_VIEWS = {
-  'EquipmentDowntimeReportView.vue': EquipmentDowntimeReportView,
-}
 
 /** Vite glob：仅打包实际存在的视图；删文件 = 自动从路由消失 */
 const viewModules = import.meta.glob('../views/reports/*.vue')
@@ -22,14 +15,10 @@ function apiExists(apiFile) {
 }
 
 function viewExists(viewFile) {
-  if (PINNED_REPORT_VIEWS[viewFile]) return true
   return Boolean(viewModules[viewKey(viewFile)])
 }
 
 function resolveReportViewComponent(viewFile) {
-  if (PINNED_REPORT_VIEWS[viewFile]) {
-    return PINNED_REPORT_VIEWS[viewFile]
-  }
   return viewModules[viewKey(viewFile)]
 }
 

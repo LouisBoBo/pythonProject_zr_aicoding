@@ -483,17 +483,6 @@ API_ZH: dict[tuple[str, str], dict[str, str]] = {
         "summary": "导出设备报表 Excel",
         "description": "按当前筛选条件导出设备 OEE 与稼动指标明细 Excel。",
     },
-    ("GET", "/api/reports/equipment-downtime"): {
-        "summary": "停机报表",
-        "description": (
-            "查询 equipment_runtime_logs 中 status=停机的明细；"
-            "支持日期范围、车间、设备、停机原因筛选与分页；默认近 7 日。"
-        ),
-    },
-    ("GET", "/api/reports/equipment-downtime/filters"): {
-        "summary": "停机报表筛选选项",
-        "description": "返回车间、停机原因与设备下拉选项。",
-    },
     ("GET", "/api/reports/equipment-inspection"): {
         "summary": "设备点检报表",
         "description": (
