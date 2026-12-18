@@ -468,6 +468,17 @@ API_ZH: dict[tuple[str, str], dict[str, str]] = {
         "summary": "日产报表产线选项",
         "description": "返回产线名称列表，供日产报表筛选下拉使用。",
     },
+    ("GET", "/api/reports/employee-work-hours"): {
+        "summary": "员工工时报表",
+        "description": (
+            "按员工维度汇总 work_order_labor_records 报工工时与明细条数。"
+            "支持报工日期范围、部门、工号/姓名关键字筛选与分页；报表中心「员工工时报表」页使用本接口。"
+        ),
+    },
+    ("GET", "/api/reports/employee-work-hours/filters"): {
+        "summary": "员工工时报表筛选选项",
+        "description": "返回报工明细中出现的部门列表，供部门下拉使用。",
+    },
     ("GET", "/api/reports/equipment-metrics"): {
         "summary": "设备报表",
         "description": (

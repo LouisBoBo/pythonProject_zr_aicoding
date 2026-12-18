@@ -498,6 +498,169 @@ def list_daily_output_lines(
     return DailyOutputLinesResponse(lines=lines)
 
 
+class EmployeeWorkHoursReportItem(BaseModel):
+    employee_no: str = Field(description="工号")
+    employee_name: str = Field(description="姓名")
+    department_name: str = Field(description="部门")
+    work_hours: float = Field(description="工时合计（小时）")
+    record_count: int = Field(description="报工明细条数")
+
+
+class EmployeeWorkHoursReportListResponse(BaseModel):
+    items: list[EmployeeWorkHoursReportItem]
+    total: int
+    page: int
+    page_size: int
+    work_hours_sum: float = Field(description="当前筛选条件下工时合计")
+
+
+class EmployeeWorkHoursFiltersResponse(BaseModel):
+    departments: list[str] = Field(description="可选部门名称列表")
+
+
+def _employee_work_hours_filter_query(
+    db: Session,
+    *,
+    start_date: date | None,
+    end_date: date | None,
+    department: str | None,
+    keyword: str | None,
+):
+    """在报工明细上应用日期/部门/关键字筛选（不含聚合）。"""
+    query = db.query(WorkOrderLaborRecord)
+    if start_date:
+        query = query.filter(WorkOrderLaborRecord.work_date >= start_date)
+    if end_date:
+        query = query.filter(WorkOrderLaborRecord.work_date <= end_date)
+    if department:
+        query = query.filter(WorkOrderLaborRecord.department_name == department)
+    kw = (keyword or "").strip()
+    if kw:
+        pattern = f"%{kw}%"
+        query = query.filter(
+            or_(
+                WorkOrderLaborRecord.employee_no.ilike(pattern),
+                WorkOrderLaborRecord.employee_name.ilike(pattern),
+            )
+        )
+    return query
+
+
+def _employee_work_hours_base_query(
+    db: Session,
+    *,
+    start_date: date | None,
+    end_date: date | None,
+    department: str | None,
+    keyword: str | None,
+):
+    filtered = _employee_work_hours_filter_query(
+        db,
+        start_date=start_date,
+        end_date=end_date,
+        department=department,
+        keyword=keyword,
+    )
+    return filtered.with_entities(
+        WorkOrderLaborRecord.employee_no,
+        WorkOrderLaborRecord.employee_name,
+        WorkOrderLaborRecord.department_name,
+        func.sum(WorkOrderLaborRecord.work_hours).label("work_hours"),
+        func.count(WorkOrderLaborRecord.id).label("record_count"),
+    ).group_by(
+        WorkOrderLaborRecord.employee_no,
+        WorkOrderLaborRecord.employee_name,
+        WorkOrderLaborRecord.department_name,
+    )
+
+
+@router.get(
+    "/employee-work-hours",
+    response_model=EmployeeWorkHoursReportListResponse,
+    summary="员工工时报表",
+    description=(
+        "按员工维度汇总工单报工工时（work_order_labor_records）。"
+        "同一员工多条报工记录合并为一条并合计工时、统计明细条数；"
+        "支持报工日期范围、部门、工号/姓名关键字筛选与分页。"
+    ),
+)
+def list_employee_work_hours_report(
+    page: int = Query(1, ge=1, description="页码"),
+    page_size: int = Query(10, ge=1, le=100, description="每页条数"),
+    start_date: date | None = Query(None, description="报工日期（起）"),
+    end_date: date | None = Query(None, description="报工日期（止）"),
+    department: str | None = Query(None, description="部门名称"),
+    keyword: str | None = Query(None, description="工号或姓名关键字"),
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    base = _employee_work_hours_base_query(
+        db,
+        start_date=start_date,
+        end_date=end_date,
+        department=department,
+        keyword=keyword,
+    )
+    total = base.count()
+    rows = (
+        base.order_by(
+            WorkOrderLaborRecord.employee_no,
+        )
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    items = [
+        EmployeeWorkHoursReportItem(
+            employee_no=row.employee_no,
+            employee_name=row.employee_name,
+            department_name=row.department_name,
+            work_hours=round(float(row.work_hours or 0), 2),
+            record_count=int(row.record_count or 0),
+        )
+        for row in rows
+    ]
+    sum_row = (
+        _employee_work_hours_filter_query(
+            db,
+            start_date=start_date,
+            end_date=end_date,
+            department=department,
+            keyword=keyword,
+        )
+        .with_entities(func.coalesce(func.sum(WorkOrderLaborRecord.work_hours), 0))
+        .scalar()
+    )
+    work_hours_sum = round(float(sum_row or 0), 2)
+    return EmployeeWorkHoursReportListResponse(
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        work_hours_sum=work_hours_sum,
+    )
+
+
+@router.get(
+    "/employee-work-hours/filters",
+    response_model=EmployeeWorkHoursFiltersResponse,
+    summary="员工工时报表筛选选项",
+    description="返回报工明细中出现的部门列表，供部门下拉使用。",
+)
+def list_employee_work_hours_filters(
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(WorkOrderLaborRecord.department_name)
+        .distinct()
+        .order_by(WorkOrderLaborRecord.department_name)
+        .all()
+    )
+    departments = [r[0] for r in rows if (r[0] or "").strip()]
+    return EmployeeWorkHoursFiltersResponse(departments=departments)
+
+
 REPAIR_STATUS_LABELS = {
     "pending": "待处理",
     "in_progress": "处理中",
