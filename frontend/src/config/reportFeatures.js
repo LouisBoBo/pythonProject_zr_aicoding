@@ -107,19 +107,6 @@ export const REPORT_CATALOG = [
     enabled: true,
   },
   {
-    id: 'employee-work-hours',
-    routePath: 'employee-work-hours',
-    viewFile: 'EmployeeWorkHoursReportView.vue',
-    apiFile: 'employeeWorkHours.js',
-    title: '员工时报表',
-    description:
-      '按员工与日期汇总工单报工工时（work_order_labor_records）；加班列无独立数据源时显示为 —',
-    icon: 'User',
-    menu: true,
-    hub: true,
-    enabled: true,
-  },
-  {
     id: 'equipment-downtime',
     routePath: 'equipment-downtime',
     viewFile: 'EquipmentDowntimeReportView.vue',
