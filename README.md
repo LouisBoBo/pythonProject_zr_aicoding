@@ -6,3 +6,4 @@ DSH 文件沙箱策略见 [docs/DSH_FILE_POLICY.md](docs/DSH_FILE_POLICY.md)。�
 
 scope-probe
 scope-probe-abc
+<!-- dev-pipeline PR 验证 20261230 -->
